@@ -496,7 +496,7 @@
         <div class="px-4 py-3">
           <p class="text-[13px] font-medium">Audia</p>
           <p class="text-[11px] text-warm-500 dark:text-neutral-500">
-            Offline audiobook player{#if updaterState.currentVersion} &middot; v{updaterState.currentVersion}{/if}
+            Local audiobook player{#if updaterState.currentVersion} &middot; v{updaterState.currentVersion}{/if}
           </p>
         </div>
         <div class="flex items-center justify-between gap-4 border-t border-warm-200 px-4 py-3 dark:border-neutral-800">

@@ -1,6 +1,6 @@
 # Audia
 
-An offline audiobook player for your own library. Point it at the folder where you keep your audiobooks and Audia organises them, remembers your place in every book, and stays out of the way while you listen.
+A local audiobook player for your own library. Point it at the folder where you keep your audiobooks and Audia organises them, remembers your place in every book, and stays out of the way while you listen.
 
 ![Audia's library in dark mode](docs/screenshots/library-dark.png)
 
@@ -77,7 +77,7 @@ A book can be a folder of audio files (one per chapter, ordered by track number 
 
 ## Privacy
 
-Audia works entirely offline. The only time it goes online is when you click **Find online** (for one book) or **Find missing covers & descriptions** (in Settings). Those send a book's title and author to Open Library and Google Books to look up covers and descriptions. Nothing else leaves your computer.
+Audia runs entirely on your computer. The only time it goes online is when you click **Find online** (for one book) or **Find missing covers & descriptions** (in Settings). Those send a book's title and author to Open Library and Google Books to look up covers and descriptions. Nothing else leaves your computer.
 
 ## Keyboard shortcuts
 
