@@ -126,11 +126,24 @@
     if (id !== null) libraryState.loadBookmarks(id).then((b) => (bookmarks = b));
   });
 
+  let paragraphs = $derived(descriptionParagraphs(book?.description));
+  // The collapsed preview runs paragraphs together so every summary clamps to
+  // the same three lines; paragraph spacing would otherwise eat into them.
+  let previewText = $derived(paragraphs.join(" "));
+
+  // Re-measure whenever the text or the width changes (switching books,
+  // resizing the window, the web font loading), not just on first render.
   $effect(() => {
-    if (descriptionEl && !descriptionExpanded) {
-      // Check if the text is actually clamped
-      descriptionTruncated = descriptionEl.scrollHeight > descriptionEl.clientHeight;
-    }
+    const el = descriptionEl;
+    if (!el || descriptionExpanded) return;
+    void previewText;
+    const measure = () => {
+      descriptionTruncated = el.scrollHeight > el.clientHeight + 1;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
   });
 
   async function loadData(bookId: number) {
@@ -324,16 +337,31 @@
         onclick={descriptionTruncated || descriptionExpanded ? () => (descriptionExpanded = !descriptionExpanded) : undefined}
       >
         <p class="text-[11px] font-semibold uppercase tracking-wider text-warm-400 dark:text-neutral-500 mb-1.5">Summary</p>
-        <!-- Each line break in the description starts a new paragraph -->
-        <div bind:this={descriptionEl} class="space-y-2 text-[12.5px] leading-relaxed text-warm-600/90 dark:text-neutral-400/90 {descriptionExpanded ? '' : 'line-clamp-3'}">
-          {#each descriptionParagraphs(book.description) as paragraph}
-            <p>{paragraph}</p>
-          {/each}
-        </div>
-        {#if descriptionTruncated || descriptionExpanded}
-          <p class="mt-1.5 text-[11px] font-medium text-warm-400 dark:text-neutral-500">
-            {descriptionExpanded ? "Show less" : "Show more"}
+        {#if descriptionExpanded}
+          <!-- Each line break in the description starts a new paragraph -->
+          <div id="book-summary" class="space-y-2 text-[12.5px] leading-relaxed text-warm-600/90 dark:text-neutral-400/90">
+            {#each paragraphs as paragraph, i (i)}
+              <p>{paragraph}</p>
+            {/each}
+          </div>
+        {:else}
+          <p id="book-summary" bind:this={descriptionEl} class="line-clamp-3 text-[12.5px] leading-relaxed text-warm-600/90 dark:text-neutral-400/90">
+            {previewText}
           </p>
+        {/if}
+        {#if descriptionTruncated || descriptionExpanded}
+          <button
+            type="button"
+            class="mt-1.5 rounded text-[11px] font-medium text-warm-400 hover:text-warm-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warm-400 dark:text-neutral-500 dark:hover:text-neutral-300"
+            aria-expanded={descriptionExpanded}
+            aria-controls="book-summary"
+            onclick={(e) => {
+              e.stopPropagation();
+              descriptionExpanded = !descriptionExpanded;
+            }}
+          >
+            {descriptionExpanded ? "Show less" : "Show more"}
+          </button>
         {/if}
       </div>
     {/if}
