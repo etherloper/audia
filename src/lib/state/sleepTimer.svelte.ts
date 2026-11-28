@@ -10,8 +10,6 @@ import { formatSleepRemaining } from "../utils/sleep";
 type Mode = { kind: "off" } | { kind: "timed"; endsAt: number; minutes: number } | { kind: "chapterEnd" };
 
 const EXTEND_MINUTES = 5;
-/** End-of-chapter: start fading this long before the chapter ends, so it ends on the boundary. */
-const CHAPTER_FADE_MS = 3000;
 
 function createSleepTimer() {
   let mode = $state<Mode>({ kind: "off" });
@@ -55,6 +53,7 @@ function createSleepTimer() {
 
   function start(minutes: number) {
     stopTicker();
+    playerState.setStopAtChapterEnd(false);
     warned = false;
     now = Date.now();
     mode = { kind: "timed", endsAt: now + minutes * 60_000, minutes };
@@ -64,6 +63,8 @@ function createSleepTimer() {
   function startChapterEnd() {
     stopTicker();
     mode = { kind: "chapterEnd" };
+    // The player pauses at the boundary itself, fading out just before it
+    playerState.setStopAtChapterEnd(true, () => (mode = { kind: "off" }));
   }
 
   /** Add time to a running timer (a chapter-end timer becomes a timed one). */
@@ -78,17 +79,9 @@ function createSleepTimer() {
 
   function cancel() {
     stopTicker();
+    playerState.setStopAtChapterEnd(false);
     mode = { kind: "off" };
   }
-
-  $effect.root(() => {
-    // End of chapter: fade so playback stops right at the boundary
-    $effect(() => {
-      if (mode.kind !== "chapterEnd" || !playerState.isPlaying || playerState.duration <= 0) return;
-      const leftMs = ((playerState.duration - playerState.currentTime) / playerState.playbackRate) * 1000;
-      if (leftMs <= CHAPTER_FADE_MS + 500) fadeOut(Math.max(500, leftMs - 300));
-    });
-  });
 
   return {
     get mode() {

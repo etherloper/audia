@@ -264,17 +264,17 @@
           </div>
         {/snippet}
 
-        <div class="flex items-center justify-between gap-4 px-4 py-3">
-          <div class="min-w-0">
-            <label class="text-[13px] font-medium" for="default-speed">Default speed</label>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">For books you haven't played yet. After that, each book remembers its own speed.</p>
-          </div>
-          <div class="flex shrink-0 items-start gap-3">
-            <span class="w-11 pt-px text-right text-[13px] font-semibold tabular-nums">{settingsState.defaultSpeed}×</span>
-            <div class="w-[220px]">
-              <SpeedSlider id="default-speed" label="Default speed" value={settingsState.defaultSpeed} onchange={(v) => (settingsState.defaultSpeed = v)} />
+        <div class="space-y-3 px-4 py-3">
+          <div class="flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <label class="text-[13px] font-medium" for="default-speed">Default speed</label>
+              <p class="text-[11px] text-warm-500 dark:text-neutral-500">For new books. Each book keeps its own speed.</p>
             </div>
+            <span class="shrink-0 rounded-md bg-warm-800/[0.06] px-2 py-1 text-[13px] font-semibold tabular-nums dark:bg-white/[0.08]" aria-hidden="true">
+              {settingsState.defaultSpeed}×
+            </span>
           </div>
+          <SpeedSlider id="default-speed" label="Default speed" value={settingsState.defaultSpeed} onchange={(v) => (settingsState.defaultSpeed = v)} />
         </div>
         <div class="border-t border-warm-200 dark:border-neutral-800"></div>
         {@render optionRow("Skip back", "Back button and ← key", SKIP_OPTIONS, settingsState.skipBackSecs, (v) => (settingsState.skipBackSecs = v), (v) => `${v}s`)}

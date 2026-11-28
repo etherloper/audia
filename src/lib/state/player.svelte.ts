@@ -20,6 +20,8 @@ import {
 
 /** Pauses shorter than this resume exactly where they left off. */
 const REWIND_MIN_PAUSE_MS = 3000;
+/** The end-of-chapter sleep timer fades out over this many seconds before the boundary. */
+const CHAPTER_END_FADE_SECS = 3;
 
 function createPlayerState() {
   let currentBookId = $state<number | null>(null);
@@ -78,6 +80,25 @@ function createPlayerState() {
   }
 
 
+  /**
+   * Set by the end-of-chapter sleep timer: pause at the chapter boundary
+   * instead of moving on. Handled here, at the point where playback would
+   * advance, so it can't overshoot into the next chapter. (A wall-clock fade
+   * did, because timers are throttled while the window is hidden.)
+   */
+  let stopAtChapterEnd = false;
+  let onStoppedAtChapterEnd: (() => void) | null = null;
+
+  async function stopAtBoundary(nextIndex: number | null) {
+    stopAtChapterEnd = false;
+    audioEngine.pause();
+    audioEngine.setVolume(volume);
+    // Park at the start of the next chapter so pressing play carries on from there
+    if (nextIndex !== null) await loadChapter(nextIndex);
+    await saveProgress();
+    onStoppedAtChapterEnd?.();
+  }
+
   audioEngine.onTimeUpdate = (rawTime, rawDur) => {
     if (advancingChapter) return;
 
@@ -92,13 +113,22 @@ function createPlayerState() {
     currentTime = Math.max(0, rawTime - chapter.start_offset_secs);
     duration = chapter.duration_secs > 0 ? chapter.duration_secs : rawDur;
 
+    if (stopAtChapterEnd && duration > 0) {
+      // Fade over the last few seconds, driven by playback position
+      const leftSecs = (duration - currentTime) / playbackRate;
+      audioEngine.setVolume(volume * Math.min(1, Math.max(0, leftSecs / CHAPTER_END_FADE_SECS)));
+    }
+
     // Chapters that share a file don't get an "ended" event at their boundary
     if (shouldAutoAdvance(chapter, rawTime, rawDur, currentChapterIndex >= currentChapters.length - 1)) {
       advancingChapter = true;
-      loadChapter(currentChapterIndex + 1).then((ok) => {
-        if (ok) audioEngine.play();
-        advancingChapter = false;
-      });
+      const next = currentChapterIndex + 1;
+      const advance = stopAtChapterEnd
+        ? stopAtBoundary(next)
+        : loadChapter(next).then((ok) => {
+            if (ok) audioEngine.play();
+          });
+      advance.finally(() => (advancingChapter = false));
     }
   };
 
@@ -113,9 +143,11 @@ function createPlayerState() {
   };
 
   audioEngine.onEnded = async () => {
-    if (currentChapterIndex < currentChapters.length - 1) {
-      if (await loadChapter(currentChapterIndex + 1)) audioEngine.play();
-    } else {
+    const isLast = currentChapterIndex >= currentChapters.length - 1;
+    if (stopAtChapterEnd) await stopAtBoundary(isLast ? null : currentChapterIndex + 1);
+    else if (!isLast && (await loadChapter(currentChapterIndex + 1))) audioEngine.play();
+
+    if (isLast) {
       isPlaying = false;
       await markCurrentBookFinished();
     }
@@ -452,6 +484,13 @@ function createPlayerState() {
     clearState,
 
     saveProgress: () => saveProgress(),
+
+    /** Pause at the end of the current chapter (or stop doing so); `onStopped` runs when it does. */
+    setStopAtChapterEnd(on: boolean, onStopped: (() => void) | null = null): void {
+      stopAtChapterEnd = on;
+      onStoppedAtChapterEnd = on ? onStopped : null;
+      if (!on) audioEngine.setVolume(volume); // undo a fade that was under way
+    },
 
     async fadeAndPause(durationMs: number = 30000): Promise<void> {
       await audioEngine.fadeVolume(0, durationMs);
