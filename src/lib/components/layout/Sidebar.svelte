@@ -17,7 +17,30 @@
     {#if !collapsed}
       <span class="text-[15px] uppercase tracking-[0.15em] text-warm-700 dark:text-neutral-300 transition-opacity duration-200" style="font-family: 'Zen Dots', cursive;">Audia</span>
     {:else}
-      <span class="text-[14px] uppercase tracking-[0.15em] text-warm-700 dark:text-neutral-300" style="font-family: 'Zen Dots', cursive;">A</span>
+      <!-- Shows the "A" mark; swaps to the expand icon on hover/focus -->
+      <button
+        onclick={() => uiState.toggleSidebar()}
+        class="group relative flex h-7 w-7 items-center justify-center rounded-md text-warm-700 transition-all duration-200 hover:bg-warm-800/5 active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warm-400 dark:text-neutral-300 dark:hover:bg-white/5"
+        title="Expand sidebar"
+        aria-label="Expand sidebar"
+      >
+        <span
+          class="text-[14px] uppercase tracking-[0.15em] transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0"
+          style="font-family: 'Zen Dots', cursive; margin-right: -0.15em;"
+          aria-hidden="true">A</span
+        >
+        <svg
+          class="absolute h-[18px] w-[18px] text-warm-500 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 dark:text-neutral-400"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          stroke-width="1.8"
+          aria-hidden="true"
+        >
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <line x1="9" y1="3" x2="9" y2="21" />
+        </svg>
+      </button>
     {/if}
     {#if !collapsed}
       <button
@@ -111,19 +134,6 @@
 
   <!-- Bottom section -->
   <div class="space-y-0.5 px-2 pb-3">
-    {#if collapsed}
-      <button
-        onclick={() => uiState.toggleSidebar()}
-        class="flex w-full items-center justify-center rounded-lg px-2.5 py-2 text-warm-400 transition-all duration-200 hover:text-warm-700 hover:bg-warm-800/5 active:scale-90 dark:text-neutral-500 dark:hover:text-white dark:hover:bg-white/5"
-        title="Expand sidebar"
-      >
-        <svg class="h-[18px] w-[18px] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-          <rect x="3" y="3" width="18" height="18" rx="2" />
-          <line x1="9" y1="3" x2="9" y2="21" />
-        </svg>
-      </button>
-    {/if}
-
     <!-- Settings -->
     <button
       onclick={() => uiState.navigateToSettings()}
