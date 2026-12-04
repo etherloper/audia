@@ -41,8 +41,10 @@
     };
   });
 
+  // Full-height edge strips: the row fades into the page background under the chevron
   const arrowClass =
-    "absolute top-[90px] z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-warm-200 bg-white text-warm-700 shadow-lg shadow-black/15 transition-all duration-200 hover:scale-105 hover:text-warm-900 active:scale-95 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:shadow-black/50 dark:hover:text-white";
+    "group absolute inset-y-0 z-10 flex w-12 items-center text-warm-600 transition-colors duration-200 hover:text-warm-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-warm-400 dark:text-neutral-300 dark:hover:text-white";
+  const chevronClass = "h-6 w-6 transition-transform duration-200 group-active:scale-90";
 </script>
 
 <div class="relative flow-root" role="region" aria-label={label}>
@@ -57,15 +59,25 @@
   </div>
 
   {#if canLeft}
-    <button onclick={() => scrollByPage(-1)} class="{arrowClass} -left-3" aria-label="Scroll {label} left" title="Previous">
-      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+    <button
+      onclick={() => scrollByPage(-1)}
+      class="{arrowClass} -left-1 justify-start bg-linear-to-r from-canvas from-30% to-transparent pl-1"
+      aria-label="Scroll {label} left"
+      title="Previous"
+    >
+      <svg class="{chevronClass} group-hover:-translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
         <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
       </svg>
     </button>
   {/if}
   {#if canRight}
-    <button onclick={() => scrollByPage(1)} class="{arrowClass} -right-3" aria-label="Scroll {label} right" title="Next">
-      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+    <button
+      onclick={() => scrollByPage(1)}
+      class="{arrowClass} -right-1 justify-end bg-linear-to-l from-canvas from-30% to-transparent pr-1"
+      aria-label="Scroll {label} right"
+      title="Next"
+    >
+      <svg class="{chevronClass} group-hover:translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
         <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
       </svg>
     </button>
