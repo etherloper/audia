@@ -1,6 +1,6 @@
 [package]
 name = "audia"
-version = "0.1.6"
+version = "0.1.7"
 description = "A local audiobook player for your own library"
 authors = ["etherloper"]
 license = "MIT"
