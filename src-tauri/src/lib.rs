@@ -6,6 +6,7 @@ mod media_controls;
 mod scan;
 mod tray;
 mod watcher;
+mod window_state;
 
 use tauri::Manager;
 use tauri_plugin_sql::{Migration, MigrationKind};
@@ -114,7 +115,9 @@ pub fn run() {
             watcher::watch_library,
             logging::log_from_frontend,
             logging::open_log_folder,
-            media_controls::update_media_controls
+            media_controls::update_media_controls,
+            window_state::load_window_state,
+            window_state::save_window_state
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
