@@ -2,11 +2,16 @@
   import { uiState } from "../../state/ui.svelte";
   import { ACCENTS } from "../../utils/accents";
   import { libraryState } from "../../state/library.svelte";
+  import { LOOKUP_SOURCES } from "../../utils/bookLookup";
   import { playerState } from "../../state/player.svelte";
   import { getDb } from "../../utils/db";
   import { open } from "@tauri-apps/plugin-dialog";
   import ConfirmDialog from "../shared/ConfirmDialog.svelte";
-  import SpeedSlider from "../shared/SpeedSlider.svelte";
+  import SpeedPicker from "../shared/SpeedPicker.svelte";
+  import SegmentedControl from "../shared/SegmentedControl.svelte";
+  import SettingRow from "./SettingRow.svelte";
+  import DetailsReport from "./DetailsReport.svelte";
+  import { onMount } from "svelte";
   import Switch from "../shared/Switch.svelte";
   import { modKey, shiftKey } from "../../utils/platform";
   import { updaterState } from "../../state/updater.svelte";
@@ -22,7 +27,7 @@
   import { logError } from "../../utils/log";
 
   function openLogFolder() {
-    invoke("open_log_folder").catch((e) => uiState.showToast(`Couldn't open the log folder: ${e}`, { kind: "error" }));
+    invoke("open_log_folder").catch((e) => uiState.showToast("Couldn't open the log folder", { detail: String(e), kind: "error" }));
   }
 
   let backingUp = $state(false);
@@ -33,10 +38,10 @@
     backingUp = true;
     try {
       const path = await createBackup();
-      if (path) uiState.showToast(`Backup saved to ${path}`, { durationMs: 8000, kind: "success" });
+      if (path) uiState.showToast("Backup saved", { detail: path, durationMs: 8000, kind: "success" });
     } catch (e) {
       logError("Backup failed", e);
-      uiState.showToast(`Backup failed: ${e instanceof Error ? e.message : e}`, { kind: "error" });
+      uiState.showToast("Couldn't save the backup", { detail: e instanceof Error ? e.message : String(e), kind: "error" });
     } finally {
       backingUp = false;
     }
@@ -47,12 +52,12 @@
       const plan = await prepareRestore();
       if (!plan) return;
       if (plan.matched === 0 && plan.settingsCount === 0) {
-        uiState.showToast("None of the books in that backup are in your library, so there's nothing to restore.");
+        uiState.showToast("Nothing to restore", { detail: "None of the books in that backup are in your library." });
         return;
       }
       restorePlan = plan;
     } catch (e) {
-      uiState.showToast(e instanceof Error ? e.message : `Couldn't read the backup: ${e}`, { durationMs: 8000, kind: "error" });
+      uiState.showToast("Couldn't read the backup", { detail: e instanceof Error ? e.message : String(e), durationMs: 8000, kind: "error" });
     }
   }
 
@@ -83,7 +88,7 @@
     } catch (e) {
       logError("Restore failed", e);
       restoring = false;
-      uiState.showToast(`Restore failed partway: ${e instanceof Error ? e.message : e}`, { durationMs: 10000, kind: "error" });
+      uiState.showToast("Restore failed partway", { detail: e instanceof Error ? e.message : String(e), durationMs: 10000, kind: "error" });
     }
   }
 
@@ -100,7 +105,6 @@
   ];
 
   let clearing = $state(false);
-  let clearMessage = $state("");
   let showConfirmClearFolder = $state(false);
   let showConfirmClearHistory = $state(false);
   let showConfirmClearLibrary = $state(false);
@@ -124,16 +128,15 @@
   async function clearListenHistory() {
     showConfirmClearHistory = false;
     clearing = true;
-    clearMessage = "";
     try {
       const db = await getDb();
       await db.execute("DELETE FROM progress");
       await db.execute("DELETE FROM bookmarks");
       await db.execute("DELETE FROM listening_log");
-      clearMessage = "Listen history and bookmarks cleared.";
+      uiState.showToast("Listen history and bookmarks cleared", { kind: "success" });
     } catch (e) {
       logError("Clearing listen history failed", e);
-      clearMessage = "Failed to clear history.";
+      uiState.showToast("Couldn't clear the history", { kind: "error" });
     }
     clearing = false;
   }
@@ -141,7 +144,6 @@
   async function clearEntireLibrary() {
     showConfirmClearLibrary = false;
     clearing = true;
-    clearMessage = "";
     try {
       playerState.clearState();
       const db = await getDb();
@@ -151,431 +153,303 @@
       await db.execute("DELETE FROM chapters");
       await db.execute("DELETE FROM books");
       await libraryState.loadBooks();
-      clearMessage = "Library cleared. Re-import your audiobooks.";
+      uiState.showToast("Library cleared", { detail: "You can import your audiobooks again.", kind: "success" });
     } catch (e) {
       logError("Clearing library failed", e);
-      clearMessage = "Failed to clear library.";
+      uiState.showToast("Couldn't clear the library", { kind: "error" });
     }
     clearing = false;
   }
+
+  let missing = $derived(libraryState.missingDetailsCount);
+  let cutOff = $derived(libraryState.cutOffCount);
+
+  const seconds = (options: readonly number[]) => options.map((v) => ({ value: v, label: v === 0 ? "Off" : `${v}s` }));
+
+  const button = "btn-secondary flex h-9 items-center whitespace-nowrap rounded-lg border px-4 text-[13px] font-medium disabled:opacity-50";
+  const dangerButton =
+    "flex h-9 items-center whitespace-nowrap rounded-lg border border-red-600/25 px-4 text-[13px] font-medium text-red-600 transition-colors hover:bg-red-500/10 disabled:opacity-50 dark:border-red-400/25 dark:text-red-400";
+  const heading = "mb-1 text-[18px] font-semibold tracking-tight";
+
+  const SECTIONS = [
+    { id: "appearance", label: "Appearance" },
+    { id: "playback", label: "Playback" },
+    { id: "window", label: "Window" },
+    { id: "library", label: "Library" },
+    { id: "data", label: "Backup & data" },
+    { id: "shortcuts", label: "Shortcuts" },
+    { id: "about", label: "About" },
+  ] as const;
+  type SectionId = (typeof SECTIONS)[number]["id"];
+
+  let scroller: HTMLDivElement | undefined = $state();
+  let current = $state<SectionId>("appearance");
+  // The last sections are too short to reach the top, so a clicked one stays
+  // highlighted until the user scrolls by themselves
+  let jumped = false;
+
+  const sectionEl = (id: SectionId) => scroller?.querySelector<HTMLElement>(`#settings-${id}`);
+
+  function goTo(id: SectionId) {
+    const el = sectionEl(id);
+    if (!scroller || !el) return;
+    jumped = true;
+    current = id;
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scroller.scrollTo({ top: el.offsetTop - SECTION_GAP, behavior: smooth ? "smooth" : "auto" });
+  }
+
+  /** Space kept above a section when jumping to it */
+  const SECTION_GAP = 24;
+
+  function trackSection() {
+    if (!scroller || jumped) return;
+    const atEnd = scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+    const line = scroller.scrollTop + 120;
+    const reached = SECTIONS.filter((section) => (sectionEl(section.id)?.offsetTop ?? Infinity) <= line);
+    current = (atEnd ? SECTIONS[SECTIONS.length - 1] : (reached.at(-1) ?? SECTIONS[0])).id;
+  }
+
+  const userScrolls = () => (jumped = false);
+
+  onMount(() => {
+    const wanted = uiState.takeSettingsSection();
+    const section = SECTIONS.find((s) => s.id === wanted);
+    if (section) goTo(section.id);
+  });
 </script>
 
-<div class="h-full overflow-y-auto p-6">
-  <div class="mx-auto max-w-md space-y-8">
-    <h1 class="text-xl font-bold">Settings</h1>
+{#snippet progress(fraction: number, text: string)}
+  <span class="mt-1.5 flex items-center gap-3">
+    <span class="h-1 w-48 overflow-hidden rounded-full bg-warm-800/10 dark:bg-white/[0.12]">
+      <span class="block h-full rounded-full bg-accent-500 transition-[width] duration-300" style="width: {Math.min(100, fraction * 100)}%"></span>
+    </span>
+    <span class="tabular-nums">{text}</span>
+  </span>
+{/snippet}
 
-    <!-- Appearance -->
-    <section class="space-y-2">
-      <h2 class="text-[11px] font-semibold uppercase tracking-wider text-warm-400 dark:text-neutral-500">Appearance</h2>
-      <div class="rounded-lg border border-warm-200 bg-warm-50 dark:border-neutral-800 dark:bg-neutral-900">
-        <div class="flex items-center justify-between px-4 py-3">
-          <div>
-            <p class="text-[13px] font-medium">Theme</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">Dark, light, or match system</p>
-          </div>
-          <div class="flex overflow-hidden rounded-md border border-warm-200 dark:border-neutral-700">
-            <button
-              onclick={() => (uiState.theme = "light")}
-              class="flex h-8 items-center gap-1.5 px-2.5 text-[12px] font-medium transition-colors
-                {uiState.theme === 'light' ? 'bg-warm-800 text-white dark:bg-white dark:text-black' : 'text-warm-500 hover:bg-warm-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}"
-            >
-              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
-              </svg>
-              Light
-            </button>
-            <button
-              onclick={() => (uiState.theme = "dark")}
-              class="flex h-8 items-center gap-1.5 border-x border-warm-200 px-2.5 text-[12px] font-medium transition-colors dark:border-neutral-700
-                {uiState.theme === 'dark' ? 'bg-warm-800 text-white dark:bg-white dark:text-black' : 'text-warm-500 hover:bg-warm-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}"
-            >
-              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-              </svg>
-              Dark
-            </button>
-            <button
-              onclick={() => (uiState.theme = "system")}
-              class="flex h-8 items-center gap-1.5 px-2.5 text-[12px] font-medium transition-colors
-                {uiState.theme === 'system' ? 'bg-warm-800 text-white dark:bg-white dark:text-black' : 'text-warm-500 hover:bg-warm-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}"
-            >
-              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-              </svg>
-              System
-            </button>
-          </div>
-        </div>
-        <div class="border-t border-warm-200 dark:border-neutral-800"></div>
-        <div class="flex items-center justify-between px-4 py-3">
-          <div>
-            <p class="text-[13px] font-medium">Accent color</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">Used for playback controls and highlights</p>
-          </div>
-          <div class="flex items-center gap-2">
-            {#each ACCENTS as preset (preset.id)}
-              <button
-                onclick={() => (uiState.accent = preset.id)}
-                title={preset.id === "default" ? "Default (follows theme)" : preset.label}
-                aria-label="{preset.label} accent"
-                aria-pressed={uiState.accent === preset.id}
-                class="flex h-6 w-6 items-center justify-center rounded-full border border-black/10 transition-all duration-150 hover:scale-110 active:scale-95 dark:border-white/20
-                  {preset.id === 'default' ? 'bg-warm-700 dark:bg-white' : ''}
-                  {uiState.accent === preset.id
-                    ? 'ring-2 ring-warm-800 ring-offset-2 ring-offset-warm-50 dark:ring-white dark:ring-offset-neutral-900'
-                    : ''}"
-                style={preset.id === "default" ? "" : `background: ${preset.shades[500]}`}
-              >
-                {#if uiState.accent === preset.id}
-                  <svg class="h-3 w-3 text-accent-fg/80" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                  </svg>
-                {/if}
-              </button>
-            {/each}
-          </div>
-        </div>
-      </div>
-    </section>
+<div class="flex h-full flex-col">
+  <h1 class="shrink-0 px-6 pb-4 pt-6 text-2xl font-bold tracking-tight">Settings</h1>
 
-    <!-- Playback -->
-    <section class="space-y-2">
-      <h2 class="text-[11px] font-semibold uppercase tracking-wider text-warm-400 dark:text-neutral-500">Playback</h2>
-      <div class="rounded-lg border border-warm-200 bg-warm-50 dark:border-neutral-800 dark:bg-neutral-900">
-        {#snippet optionRow(label: string, hint: string, options: readonly number[], value: number, onpick: (v: number) => void, format: (v: number) => string)}
-          <div class="flex items-center justify-between gap-4 px-4 py-3">
-            <div class="min-w-0">
-              <p class="text-[13px] font-medium">{label}</p>
-              <p class="text-[11px] text-warm-500 dark:text-neutral-500">{hint}</p>
-            </div>
-            <div class="flex shrink-0 overflow-hidden rounded-md border border-warm-200 dark:border-neutral-700">
-              {#each options as opt, i}
+  <div class="flex min-h-0 flex-1">
+    <nav aria-label="Settings sections" class="w-[164px] shrink-0 space-y-0.5 overflow-y-auto pb-6 pl-3 pt-1">
+      {#each SECTIONS as section (section.id)}
+        <button
+          onclick={() => goTo(section.id)}
+          aria-current={current === section.id ? "true" : undefined}
+          class="flex h-9 w-full items-center rounded-lg px-3 text-left text-[13px] font-medium transition-colors
+            {current === section.id
+              ? 'bg-warm-800/[0.08] text-warm-900 dark:bg-white/[0.09] dark:text-white'
+              : 'text-warm-600 hover:bg-warm-800/[0.04] hover:text-warm-900 dark:text-neutral-400 dark:hover:bg-white/[0.05] dark:hover:text-white'}"
+        >
+          {section.label}
+        </button>
+      {/each}
+    </nav>
+
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <!-- The listeners only note that the user took over scrolling -->
+    <div
+      bind:this={scroller}
+      onscroll={trackSection}
+      onwheel={userScrolls}
+      onpointerdown={userScrolls}
+      onkeydown={userScrolls}
+      class="relative min-w-0 flex-1 overflow-y-auto pb-10 pl-8 pr-6 pt-1"
+    >
+      <div class="max-w-3xl space-y-12">
+        <section id="settings-appearance">
+          <h2 class={heading}>Appearance</h2>
+          <SettingRow title="Theme" hint="Light, dark, or match your computer">
+            <SegmentedControl
+              label="Theme"
+              options={[
+                { value: "light", label: "Light", icon: "M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" },
+                { value: "dark", label: "Dark", icon: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" },
+                { value: "system", label: "Match system", icon: "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" },
+              ]}
+              value={uiState.theme}
+              onchange={(v) => (uiState.theme = v)}
+            />
+          </SettingRow>
+          <SettingRow title="Accent color" hint="Used for playback controls and highlights">
+            <div class="flex items-center gap-2.5">
+              {#each ACCENTS as preset (preset.id)}
                 <button
-                  onclick={() => onpick(opt)}
-                  aria-pressed={value === opt}
-                  class="h-8 min-w-[38px] px-2 text-[12px] font-medium tabular-nums transition-colors
-                    {i > 0 ? 'border-l border-warm-200 dark:border-neutral-700' : ''}
-                    {value === opt ? 'bg-warm-800 text-white dark:bg-white dark:text-black' : 'text-warm-500 hover:bg-warm-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}"
+                  onclick={() => (uiState.accent = preset.id)}
+                  title={preset.id === "default" ? "Default (follows theme)" : preset.label}
+                  aria-label="{preset.label} accent"
+                  aria-pressed={uiState.accent === preset.id}
+                  class="flex h-7 w-7 items-center justify-center rounded-full border border-black/10 transition-transform duration-150 hover:scale-110 active:scale-95 dark:border-white/20
+                    {preset.id === 'default' ? 'bg-warm-900 dark:bg-white' : ''}
+                    {uiState.accent === preset.id ? 'ring-2 ring-warm-800 ring-offset-2 ring-offset-canvas dark:ring-white' : ''}"
+                  style={preset.id === "default" ? "" : `background: ${preset.shades[500]}`}
                 >
-                  {format(opt)}
+                  {#if uiState.accent === preset.id}
+                    <svg class="h-3.5 w-3.5 text-accent-fg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                  {/if}
                 </button>
               {/each}
             </div>
-          </div>
-        {/snippet}
-
-        <div class="space-y-3 px-4 py-3">
-          <div class="flex items-center justify-between gap-4">
-            <div class="min-w-0">
-              <label class="text-[13px] font-medium" for="default-speed">Default speed</label>
-              <p class="text-[11px] text-warm-500 dark:text-neutral-500">For new books. Each book keeps its own speed.</p>
+          </SettingRow>
+        </section>
+        <section id="settings-playback">
+          <h2 class={heading}>Playback</h2>
+          <SettingRow title="Default speed" hint="For new books. Each book keeps its own speed.">
+            <div class="w-[272px]">
+              <SpeedPicker label="Default speed" value={settingsState.defaultSpeed} onchange={(v) => (settingsState.defaultSpeed = v)} />
             </div>
-            <span class="shrink-0 rounded-md bg-warm-800/[0.06] px-2 py-1 text-[13px] font-semibold tabular-nums dark:bg-white/[0.08]" aria-hidden="true">
-              {settingsState.defaultSpeed}×
-            </span>
-          </div>
-          <SpeedSlider id="default-speed" label="Default speed" value={settingsState.defaultSpeed} onchange={(v) => (settingsState.defaultSpeed = v)} />
-        </div>
-        <div class="border-t border-warm-200 dark:border-neutral-800"></div>
-        {@render optionRow("Skip back", "Back button and ← key", SKIP_OPTIONS, settingsState.skipBackSecs, (v) => (settingsState.skipBackSecs = v), (v) => `${v}s`)}
-        <div class="border-t border-warm-200 dark:border-neutral-800"></div>
-        {@render optionRow("Skip forward", "Forward button and → key", SKIP_OPTIONS, settingsState.skipForwardSecs, (v) => (settingsState.skipForwardSecs = v), (v) => `${v}s`)}
-        <div class="border-t border-warm-200 dark:border-neutral-800"></div>
-        <div class="flex items-center justify-between gap-4 px-4 py-3">
-          <div class="min-w-0">
-            <p class="text-[13px] font-medium">Progress bar shows</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">You can also click the time left under the controls</p>
-          </div>
-          <div class="flex shrink-0 overflow-hidden rounded-md border border-warm-200 dark:border-neutral-700">
-            {#each [["chapter", "Chapter"], ["book", "Whole book"]] as [value, label], i}
-              <button
-                onclick={() => (settingsState.progressScope = value as "chapter" | "book")}
-                aria-pressed={settingsState.progressScope === value}
-                class="h-8 px-2.5 text-[12px] font-medium transition-colors
-                  {i > 0 ? 'border-l border-warm-200 dark:border-neutral-700' : ''}
-                  {settingsState.progressScope === value ? 'bg-warm-800 text-white dark:bg-white dark:text-black' : 'text-warm-500 hover:bg-warm-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}"
-              >
-                {label}
-              </button>
-            {/each}
-          </div>
-        </div>
-        <div class="border-t border-warm-200 dark:border-neutral-800"></div>
-        <div class="flex items-center justify-between gap-4 px-4 py-3">
-          <div class="min-w-0">
-            <p class="text-[13px] font-medium" id="voice-boost-label">Voice boost</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">Evens out the volume so quiet narration is easier to hear</p>
-          </div>
-          <Switch checked={settingsState.voiceBoost} labelledby="voice-boost-label" onchange={(v) => playerState.setVoiceBoost(v)} />
-        </div>
-        <div class="border-t border-warm-200 dark:border-neutral-800"></div>
-        {@render optionRow("Rewind on resume", "Step back a little after a pause, so you don't lose your place", REWIND_ON_RESUME_OPTIONS, settingsState.rewindOnResumeSecs, (v) => (settingsState.rewindOnResumeSecs = v), (v) => (v === 0 ? "Off" : `${v}s`))}
-      </div>
-    </section>
-
-    <!-- Window -->
-    <section class="space-y-2">
-      <h2 class="text-[11px] font-semibold uppercase tracking-wider text-warm-400 dark:text-neutral-500">Window</h2>
-      <div class="rounded-lg border border-warm-200 bg-warm-50 dark:border-neutral-800 dark:bg-neutral-900">
-        <div class="flex items-center justify-between gap-4 px-4 py-3">
-          <div class="min-w-0">
-            <p class="text-[13px] font-medium" id="close-to-tray-label">Keep running in the system tray</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">
-              {settingsState.closeToTray
-                ? "Closing the window hides Audia to the tray and playback continues. Use Quit in the tray menu to exit."
-                : "Closing the window quits Audia."}
-            </p>
-          </div>
-          <Switch checked={settingsState.closeToTray} labelledby="close-to-tray-label" onchange={(v) => (settingsState.closeToTray = v)} />
-        </div>
-      </div>
-    </section>
-
-    <!-- Library -->
-    <section class="space-y-2">
-      <h2 class="text-[11px] font-semibold uppercase tracking-wider text-warm-400 dark:text-neutral-500">Library</h2>
-      <div class="rounded-lg border border-warm-200 bg-warm-50 dark:border-neutral-800 dark:bg-neutral-900">
-        <div class="flex items-center justify-between px-4 py-3">
-          <div class="min-w-0 flex-1">
-            <p class="text-[13px] font-medium">Audiobook folder</p>
+          </SettingRow>
+          <SettingRow title="Skip back" hint="Back button and ← key">
+            <SegmentedControl label="Skip back" options={seconds(SKIP_OPTIONS)} value={settingsState.skipBackSecs} onchange={(v) => (settingsState.skipBackSecs = v)} />
+          </SettingRow>
+          <SettingRow title="Skip forward" hint="Forward button and → key">
+            <SegmentedControl label="Skip forward" options={seconds(SKIP_OPTIONS)} value={settingsState.skipForwardSecs} onchange={(v) => (settingsState.skipForwardSecs = v)} />
+          </SettingRow>
+          <SettingRow title="Progress bar shows" hint="You can also click the time left beside the bar">
+            <SegmentedControl
+              label="Progress bar shows"
+              options={[{ value: "chapter", label: "Chapter" }, { value: "book", label: "Whole book" }]}
+              value={settingsState.progressScope}
+              onchange={(v) => (settingsState.progressScope = v)}
+            />
+          </SettingRow>
+          <SettingRow title="Rewind on resume" hint="Step back a little after a pause, so you don't lose your place">
+            <SegmentedControl label="Rewind on resume" options={seconds(REWIND_ON_RESUME_OPTIONS)} value={settingsState.rewindOnResumeSecs} onchange={(v) => (settingsState.rewindOnResumeSecs = v)} />
+          </SettingRow>
+          <SettingRow title="Voice boost" titleId="voice-boost-label" hint="Evens out the volume so quiet narration is easier to hear">
+            <Switch checked={settingsState.voiceBoost} labelledby="voice-boost-label" onchange={(v) => playerState.setVoiceBoost(v)} />
+          </SettingRow>
+        </section>
+        <section id="settings-window">
+          <h2 class={heading}>Window</h2>
+          <SettingRow
+            title="Keep running in the system tray"
+            titleId="close-to-tray-label"
+            hint={settingsState.closeToTray
+              ? "Closing the window hides Audia to the tray and playback continues. Use Quit in the tray menu to exit."
+              : "Closing the window quits Audia."}
+          >
+            <Switch checked={settingsState.closeToTray} labelledby="close-to-tray-label" onchange={(v) => (settingsState.closeToTray = v)} />
+          </SettingRow>
+        </section>
+        <section id="settings-library">
+          <h2 class={heading}>Library</h2>
+          <SettingRow title="Audiobook folder">
+            {#snippet details()}
+              {#if libraryState.audiobookFolder}
+                <p class="truncate font-medium text-warm-800 dark:text-neutral-200">{libraryState.audiobookFolder}</p>
+                <p>Drop books onto the window to copy them here</p>
+              {:else}
+                Not set. Choose a folder to import your audiobooks automatically.
+              {/if}
+            {/snippet}
             {#if libraryState.audiobookFolder}
-              <p class="mt-0.5 truncate text-[11px] text-warm-500 dark:text-neutral-500">{libraryState.audiobookFolder}</p>
-            {:else}
-              <p class="mt-0.5 text-[11px] text-warm-500 dark:text-neutral-500">Not set. Choose a folder to import your audiobooks automatically.</p>
+              <button onclick={() => (showConfirmClearFolder = true)} class={button}>Clear</button>
             {/if}
-            {#if libraryState.audiobookFolder}
-              <p class="mt-0.5 text-[11px] text-warm-400 dark:text-neutral-600">Drop books onto the window to copy them here</p>
-            {/if}
-          </div>
-          <div class="flex items-center gap-2 ml-3 shrink-0">
-            {#if libraryState.audiobookFolder}
-              <button
-                onclick={() => (showConfirmClearFolder = true)}
-                class="btn-secondary flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-3 text-[13px] font-medium text-warm-500 dark:text-neutral-400"
-              >
-                Clear
-              </button>
-            {/if}
-            <button
-              onclick={chooseAudiobookFolder}
-              class="btn-secondary flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-3 text-[13px] font-medium"
-            >
-              {libraryState.audiobookFolder ? "Change" : "Choose folder"}
-            </button>
-          </div>
-        </div>
-        <div class="flex items-center justify-between border-t border-warm-200 px-4 py-3 dark:border-neutral-800">
-          <div class="min-w-0 flex-1">
-            <p class="text-[13px] font-medium">Find missing covers &amp; descriptions</p>
+            <button onclick={chooseAudiobookFolder} class={button}>{libraryState.audiobookFolder ? "Change…" : "Choose folder…"}</button>
+          </SettingRow>
+          <SettingRow title="Find missing covers & descriptions">
+            {#snippet details()}
+              {#if libraryState.detailsSearch}
+                {@const search = libraryState.detailsSearch}
+                {@render progress(search.done / search.total, `${search.done} of ${search.total}`)}
+              {:else if missing === 0 && cutOff === 0}
+                Every book has a cover and a description.
+              {:else}
+                {#if missing > 0}{missing} {missing === 1 ? "book is" : "books are"} missing a cover or a real description.{/if}
+                {#if cutOff > 0}{cutOff} {cutOff === 1 ? "description looks" : "descriptions look"} cut off.{/if}
+                Searches {LOOKUP_SOURCES} by title and author, then shows what it found.
+              {/if}
+            {/snippet}
             {#if libraryState.detailsSearch}
-              {@const search = libraryState.detailsSearch}
-              <div class="mt-1.5 flex items-center gap-2">
-                <div class="h-1 w-40 overflow-hidden rounded-full bg-warm-200 dark:bg-white/[0.08]">
-                  <div class="h-full rounded-full bg-accent-500 transition-[width] duration-300" style="width: {(search.done / search.total) * 100}%"></div>
-                </div>
-                <span class="text-[11px] tabular-nums text-warm-500 dark:text-neutral-500">{search.done} of {search.total}</span>
-              </div>
+              <button onclick={() => libraryState.cancelDetailsSearch()} class={button}>Stop</button>
             {:else}
-              <p class="mt-0.5 text-[11px] text-warm-500 dark:text-neutral-500">
-                {#if libraryState.missingDetailsCount === 0}
-                  Every book has a cover and a description.
-                {:else}
-                  {libraryState.missingDetailsCount} {libraryState.missingDetailsCount === 1 ? "book is" : "books are"} missing one or both. Searches Open Library and Google Books by title and author; nothing you've set is replaced.
-                {/if}
-              </p>
+              <button onclick={() => libraryState.findMissingDetails()} disabled={missing === 0 && cutOff === 0} class={button}>Find</button>
             {/if}
-          </div>
-          <div class="ml-3 shrink-0">
-            {#if libraryState.detailsSearch}
-              <button
-                onclick={() => libraryState.cancelDetailsSearch()}
-                class="btn-secondary flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-3 text-[13px] font-medium"
-              >
-                Stop
-              </button>
-            {:else}
-              <button
-                onclick={() => libraryState.findMissingDetails()}
-                disabled={libraryState.missingDetailsCount === 0}
-                class="btn-secondary flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-3 text-[13px] font-medium disabled:opacity-50"
-              >
-                Find
-              </button>
-            {/if}
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Data Management -->
-    <section class="space-y-2">
-      <h2 class="text-[11px] font-semibold uppercase tracking-wider text-warm-400 dark:text-neutral-500">Data</h2>
-      <div class="rounded-lg border border-warm-200 bg-warm-50 dark:border-neutral-800 dark:bg-neutral-900">
-        <div class="flex items-center justify-between px-4 py-3">
-          <div>
-            <p class="text-[13px] font-medium">Back up</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">Save progress, bookmarks, edits and settings to a file</p>
-          </div>
-          <button
-            onclick={backUp}
-            disabled={backingUp}
-            class="btn-secondary flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-3 text-[13px] font-medium disabled:opacity-50"
-          >
-            {backingUp ? "Saving…" : "Back up…"}
-          </button>
-        </div>
-        <div class="border-t border-warm-200 dark:border-neutral-700"></div>
-        <div class="flex items-center justify-between px-4 py-3">
-          <div>
-            <p class="text-[13px] font-medium">Restore</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">Load a backup into this library. You'll see what it will change before anything is applied.</p>
-          </div>
-          <button
-            onclick={chooseBackup}
-            disabled={restoring}
-            class="btn-secondary flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-3 text-[13px] font-medium disabled:opacity-50"
-          >
-            {restoring ? "Restoring…" : "Restore…"}
-          </button>
-        </div>
-        <div class="border-t border-warm-200 dark:border-neutral-700"></div>
-        <div class="flex items-center justify-between px-4 py-3">
-          <div>
-            <p class="text-[13px] font-medium">Clear listen history</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">Reset playback progress and bookmarks</p>
-          </div>
-          <button
-            onclick={() => (showConfirmClearHistory = true)}
-            disabled={clearing}
-            class="flex h-8 items-center rounded-md border border-warm-200 px-3 text-[13px] font-medium text-red-500 transition-colors hover:bg-red-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-red-500/10"
-          >
-            {clearing ? "..." : "Clear"}
-          </button>
-        </div>
-        <div class="border-t border-warm-200 dark:border-neutral-700"></div>
-        <div class="flex items-center justify-between px-4 py-3">
-          <div>
-            <p class="text-[13px] font-medium">Clear entire library</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">Remove all books, re-import fresh</p>
-          </div>
-          <button
-            onclick={() => (showConfirmClearLibrary = true)}
-            disabled={clearing}
-            class="flex h-8 items-center rounded-md border border-warm-200 px-3 text-[13px] font-medium text-red-500 transition-colors hover:bg-red-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-red-500/10"
-          >
-            {clearing ? "..." : "Clear all"}
-          </button>
-        </div>
-      </div>
-      {#if clearMessage}
-        <p class="text-[11px] text-warm-500 dark:text-neutral-500">{clearMessage}</p>
-      {/if}
-    </section>
-
-    <!-- Keyboard shortcuts -->
-    <section class="space-y-2">
-      <h2 class="text-[11px] font-semibold uppercase tracking-wider text-warm-400 dark:text-neutral-500">Keyboard shortcuts</h2>
-      <div class="rounded-lg border border-warm-200 bg-warm-50 py-1 dark:border-neutral-800 dark:bg-neutral-900">
-        {#each shortcuts as shortcut}
-          <div class="flex items-center justify-between px-4 py-1.5">
-            <span class="text-[13px]">{shortcut.action}</span>
-            <span class="flex gap-1">
-              {#each shortcut.keys as key}
-                <kbd class="min-w-[22px] rounded border border-warm-200 bg-white px-1.5 py-0.5 text-center text-[11px] font-medium text-warm-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">{key}</kbd>
-              {/each}
-            </span>
-          </div>
-        {/each}
-      </div>
-    </section>
-
-    <!-- About -->
-    <section class="space-y-2">
-      <h2 class="text-[11px] font-semibold uppercase tracking-wider text-warm-400 dark:text-neutral-500">About</h2>
-      <div class="rounded-lg border border-warm-200 bg-warm-50 dark:border-neutral-800 dark:bg-neutral-900">
-        <div class="px-4 py-3">
-          <p class="text-[13px] font-medium">Audia</p>
-          <p class="text-[11px] text-warm-500 dark:text-neutral-500">
-            Local audiobook player{#if updaterState.currentVersion} &middot; v{updaterState.currentVersion}{/if}
-          </p>
-        </div>
-        <div class="flex items-center justify-between gap-4 border-t border-warm-200 px-4 py-3 dark:border-neutral-800">
-          <div class="min-w-0">
-            <p class="text-[13px] font-medium">Updates</p>
-            {#if updaterState.status === "checking"}
-              <p class="text-[11px] text-warm-500 dark:text-neutral-500">Checking…</p>
-            {:else if updaterState.status === "up-to-date"}
-              <p class="text-[11px] text-warm-500 dark:text-neutral-500">You're on the latest version.</p>
-            {:else if updaterState.status === "available" && updaterState.available}
-              <p class="text-[11px] font-medium text-accent-600 dark:text-accent-400">Version {updaterState.available.version} is available.</p>
-            {:else if updaterState.status === "downloading"}
-              {@const p = updaterState.progress}
-              <div class="mt-1.5 flex items-center gap-2">
-                <div class="h-1 w-40 overflow-hidden rounded-full bg-warm-200 dark:bg-white/[0.08]">
-                  <div class="h-full rounded-full bg-accent-500 transition-[width] duration-300" style="width: {p.total ? Math.min(100, (p.downloaded / p.total) * 100) : 0}%"></div>
-                </div>
-                <span class="text-[11px] tabular-nums text-warm-500 dark:text-neutral-500">
-                  {p.total ? `${Math.round((p.downloaded / p.total) * 100)}%` : "Downloading…"}
-                </span>
-              </div>
-            {:else if updaterState.status === "installing"}
-              <p class="text-[11px] text-warm-500 dark:text-neutral-500">Installing. Audia will restart.</p>
-            {:else if updaterState.status === "error"}
-              <p class="text-[11px] text-red-500">Couldn't check for updates. Try again later.</p>
-            {:else}
-              <p class="text-[11px] text-warm-500 dark:text-neutral-500">New versions are published on GitHub.</p>
-            {/if}
-          </div>
-          {#if updaterState.status === "available"}
-            <button
-              onclick={() => updaterState.installUpdate()}
-              class="btn-primary flex h-8 shrink-0 items-center whitespace-nowrap rounded-md px-3 text-[13px] font-medium"
-            >
-              Update and restart
-            </button>
-          {:else}
-            <button
-              onclick={() => updaterState.checkForUpdates()}
-              disabled={updaterState.status === "checking" || updaterState.status === "downloading" || updaterState.status === "installing"}
-              class="btn-secondary flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-3 text-[13px] font-medium disabled:opacity-50"
-            >
-              Check for updates
-            </button>
+          </SettingRow>
+          {#if libraryState.detailsReport}
+            <DetailsReport />
           {/if}
-        </div>
-        <div class="flex items-center justify-between gap-4 border-t border-warm-200 px-4 py-3 dark:border-neutral-800">
-          <div class="min-w-0">
-            <p class="text-[13px] font-medium" id="auto-update-label">Check automatically</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">Look for a new version shortly after Audia starts</p>
-          </div>
-          <Switch checked={updaterState.autoCheck} labelledby="auto-update-label" onchange={(v) => (updaterState.autoCheck = v)} />
-        </div>
-        <div class="flex items-center justify-between gap-4 border-t border-warm-200 px-4 py-3 dark:border-neutral-800">
-          <div class="min-w-0">
-            <p class="text-[13px] font-medium">Welcome screen</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">Go through the first-run setup and tips again</p>
-          </div>
-          <button
-            onclick={openWelcome}
-            class="btn-secondary flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-3 text-[13px] font-medium"
-          >
-            Show welcome
-          </button>
-        </div>
-        <div class="flex items-center justify-between gap-4 border-t border-warm-200 px-4 py-3 dark:border-neutral-800">
-          <div class="min-w-0">
-            <p class="text-[13px] font-medium">Logs</p>
-            <p class="text-[11px] text-warm-500 dark:text-neutral-500">Help diagnose problems. Include them when reporting a bug.</p>
-          </div>
-          <button
-            onclick={openLogFolder}
-            class="btn-secondary flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-3 text-[13px] font-medium"
-          >
-            Open log folder
-          </button>
-        </div>
+        </section>
+        <section id="settings-data">
+          <h2 class={heading}>Backup &amp; data</h2>
+          <SettingRow title="Back up" hint="Save progress, bookmarks, edits and settings to a file">
+            <button onclick={backUp} disabled={backingUp} class={button}>{backingUp ? "Saving…" : "Back up…"}</button>
+          </SettingRow>
+          <SettingRow title="Restore" hint="Load a backup into this library. You'll see what it will change before anything is applied.">
+            <button onclick={chooseBackup} disabled={restoring} class={button}>{restoring ? "Restoring…" : "Restore…"}</button>
+          </SettingRow>
+          <SettingRow title="Clear listen history" hint="Reset playback progress and delete bookmarks">
+            <button onclick={() => (showConfirmClearHistory = true)} disabled={clearing} class={dangerButton}>Clear history…</button>
+          </SettingRow>
+          <SettingRow title="Clear entire library" hint="Remove every book from Audia. Your audio files aren't touched.">
+            <button onclick={() => (showConfirmClearLibrary = true)} disabled={clearing} class={dangerButton}>Clear library…</button>
+          </SettingRow>
+        </section>
+        <section id="settings-shortcuts">
+          <h2 class={heading}>Keyboard shortcuts</h2>
+          <dl class="mt-2 grid grid-cols-1 gap-x-16 min-[1200px]:grid-cols-2">
+            {#each shortcuts as shortcut (shortcut.action)}
+              <div class="flex items-center justify-between py-2.5">
+                <dt class="text-[14px]">{shortcut.action}</dt>
+                <dd class="flex gap-1.5">
+                  {#each shortcut.keys as key (key)}
+                    <kbd class="flex h-7 min-w-7 items-center justify-center rounded-md bg-warm-800/[0.07] px-2 font-sans text-[12px] font-medium text-warm-800 dark:bg-white/[0.1] dark:text-neutral-200">{key}</kbd>
+                  {/each}
+                </dd>
+              </div>
+            {/each}
+          </dl>
+        </section>
+        <section id="settings-about">
+          <h2 class={heading}>About</h2>
+          <SettingRow title="Audia" hint={updaterState.currentVersion ? `Local audiobook player · Version ${updaterState.currentVersion}` : "Local audiobook player"} />
+          <SettingRow title="Updates">
+            {#snippet details()}
+              {#if updaterState.status === "checking"}
+                Checking…
+              {:else if updaterState.status === "up-to-date"}
+                You're on the latest version.
+              {:else if updaterState.status === "available" && updaterState.available}
+                <span class="font-medium text-accent-600 dark:text-accent-400">Version {updaterState.available.version} is available.</span>
+              {:else if updaterState.status === "downloading"}
+                {@const p = updaterState.progress}
+                {@render progress(p.total ? p.downloaded / p.total : 0, p.total ? `${Math.round((p.downloaded / p.total) * 100)}%` : "Downloading…")}
+              {:else if updaterState.status === "installing"}
+                Installing. Audia will restart.
+              {:else if updaterState.status === "error"}
+                <span class="text-red-600 dark:text-red-400">Couldn't check for updates. Try again later.</span>
+              {:else}
+                Published on GitHub.
+              {/if}
+            {/snippet}
+            {#if updaterState.status === "available"}
+              <button onclick={() => updaterState.installUpdate()} class="btn-accent flex h-9 items-center whitespace-nowrap rounded-lg px-4 text-[13px] font-semibold">Update and restart</button>
+            {:else}
+              <button
+                onclick={() => updaterState.checkForUpdates()}
+                disabled={updaterState.status === "checking" || updaterState.status === "downloading" || updaterState.status === "installing"}
+                class={button}
+              >
+                Check for updates
+              </button>
+            {/if}
+          </SettingRow>
+          <SettingRow title="Check automatically" titleId="auto-update-label" hint="Look for a new version shortly after Audia starts">
+            <Switch checked={updaterState.autoCheck} labelledby="auto-update-label" onchange={(v) => (updaterState.autoCheck = v)} />
+          </SettingRow>
+          <SettingRow title="Welcome screen" hint="Go through the first-run setup and tips again">
+            <button onclick={openWelcome} class={button}>Show welcome</button>
+          </SettingRow>
+          <SettingRow title="Logs" hint="Help diagnose problems. Include them when reporting a bug.">
+            <button onclick={openLogFolder} class={button}>Open log folder</button>
+          </SettingRow>
+        </section>
       </div>
-    </section>
+    </div>
   </div>
 </div>
 

@@ -3,7 +3,7 @@
   import { uiState } from "../../state/ui.svelte";
   import { playerState } from "../../state/player.svelte";
   import { bookMenuItems } from "../../utils/bookMenu";
-  import { coverSrc } from "../../utils/covers";
+  import CoverImage from "../shared/CoverImage.svelte";
   import ContextMenu from "../shared/ContextMenu.svelte";
   import EditMetadataModal from "../shared/EditMetadataModal.svelte";
 
@@ -48,13 +48,7 @@
   >
     <!-- Cover Art -->
     {#if book.cover_art}
-      <img
-        src={coverSrc(book.cover_art)}
-        alt={book.title}
-        loading="lazy"
-        decoding="async"
-        class="h-full w-full object-cover"
-      />
+      <CoverImage cover={book.cover_art} alt={book.title} loading="lazy" decoding="async" />
     {:else}
       <div class="flex h-full w-full items-center justify-center bg-gradient-to-br from-warm-200 to-warm-300 dark:from-neutral-800 dark:to-neutral-900">
         <svg class="h-14 w-14 text-warm-400/50 dark:text-neutral-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="0.8">

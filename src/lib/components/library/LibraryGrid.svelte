@@ -41,6 +41,12 @@
     { value: "genre" as const, label: "By Genre" },
   ];
 
+  const FILTER_LABELS = { genre: "Genre", tag: "Tag", author: "Author", narrator: "Narrator" };
+  // The genres & tags menu only reflects its own kinds; authors and narrators come from links
+  let listFilter = $derived(
+    libraryState.tagFilter?.kind === "genre" || libraryState.tagFilter?.kind === "tag" ? libraryState.tagFilter : null,
+  );
+
   const groupLabels: Record<string, string> = { none: "Group", author: "Author", series: "Series", genre: "Genre" };
 
   // Render progressively: big libraries would otherwise create every card up front,
@@ -149,25 +155,29 @@
 <div class="flex h-full flex-col relative">
   <div class="flex items-center justify-between px-6 pt-5 pb-2">
     <div>
-      <h1 class="text-xl font-bold tracking-tight">Library</h1>
-      {#if libraryState.books.length > 0}
-        <p class="mt-0.5 text-[13px] text-warm-500 dark:text-neutral-500">
-          {libraryState.filteredBooks.length} of {libraryState.books.length} books
-          {#if libraryState.isImporting}
-            <span class="ml-1 text-warm-400 dark:text-neutral-600">· Scanning...</span>
-          {/if}
-        </p>
-      {/if}
-      <!-- Genre / tag filter; shown so it can be seen and cleared -->
+      <!-- The count sits beside the title so the page doesn't shift when it appears.
+           The sidebar already shows the total, so it's only here while filtering. -->
+      <div class="flex items-baseline gap-2.5">
+        <h1 class="text-xl font-bold tracking-tight">Library</h1>
+        {#if libraryState.books.length > 0}
+          <p class="text-[13px] tabular-nums text-warm-500 dark:text-neutral-400" aria-live="polite">
+            {[
+              libraryState.isFiltered ? `${libraryState.filteredBooks.length} of ${libraryState.books.length} books` : "",
+              libraryState.isImporting ? "Scanning…" : "",
+            ].filter(Boolean).join(" · ")}
+          </p>
+        {/if}
+      </div>
+      <!-- Genre, tag, author or narrator filter; shown so it can be seen and cleared -->
       {#if libraryState.tagFilter}
         {@const tf = libraryState.tagFilter}
         <div class="mt-2 mr-1.5 inline-flex items-center gap-1.5 rounded-full border border-warm-200 bg-white py-0.5 pl-2.5 pr-1 text-[12px] dark:border-neutral-700 dark:bg-neutral-900">
-          <span class="text-warm-500 dark:text-neutral-400">{tf.kind === "genre" ? "Genre:" : "Tag:"}</span>
+          <span class="text-warm-500 dark:text-neutral-400">{FILTER_LABELS[tf.kind]}:</span>
           <span class="max-w-[260px] truncate font-medium text-warm-800 dark:text-neutral-100">{tf.kind === "tag" ? "#" : ""}{tf.name}</span>
           <button
             onclick={() => (libraryState.tagFilter = null)}
             class="flex h-5 w-5 items-center justify-center rounded-full text-warm-400 transition-colors hover:bg-warm-100 hover:text-warm-800 dark:text-neutral-500 dark:hover:bg-neutral-800 dark:hover:text-white"
-            aria-label="Clear genre or tag filter"
+            aria-label="Clear {tf.kind} filter"
             title="Clear filter"
           >
             <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
@@ -236,13 +246,13 @@
         </div>
 
         <!-- Genre / tag filter -->
-        {#if libraryState.allGenres.length || libraryState.allTags.length || libraryState.tagFilter}
-          <Dropdown label="Genres and tags" active={libraryState.tagFilter !== null} menuClass="w-[230px]">
+        {#if libraryState.allGenres.length || libraryState.allTags.length}
+          <Dropdown label="Genres and tags" active={listFilter !== null} menuClass="w-[230px]">
             {#snippet trigger()}
               <svg class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5a1.99 1.99 0 011.41.59l7 7a2 2 0 010 2.82l-7 7a2 2 0 01-2.82 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
               </svg>
-              <span class="max-w-[140px] truncate">{libraryState.tagFilter ? libraryState.tagFilter.name : "Genres & tags"}</span>
+              <span class="max-w-[140px] truncate">{listFilter ? listFilter.name : "Genres & tags"}</span>
             {/snippet}
             {#snippet children(close)}
               <DropdownItem checked={libraryState.tagFilter === null} onclick={() => { libraryState.tagFilter = null; close(); }}>All books</DropdownItem>
@@ -322,6 +332,12 @@
         </div>
       {:else}
         <p class="text-[13px]">No books match your filters.</p>
+        <button
+          onclick={() => libraryState.clearFilters()}
+          class="btn-secondary rounded-full border px-4 py-1.5 text-[13px] font-medium text-warm-700 dark:text-neutral-300"
+        >
+          Clear filters
+        </button>
       {/if}
     </div>
   {:else}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayKey, lastNDays, streaks } from "./listening";
+import { axisTicks, dayKey, lastNDays, streaks } from "./listening";
 
 const today = new Date(2026, 9, 6); // 6 Oct 2026, local time
 
@@ -53,5 +53,18 @@ describe("streaks", () => {
       today,
     );
     expect(s).toEqual({ current: 1, longest: 4 });
+  });
+});
+
+describe("axisTicks", () => {
+  const minutes = (max: number) => axisTicks(max * 60).map((t) => t / 60);
+  it("covers the maximum in a few round steps", () => {
+    expect(minutes(12)).toEqual([0, 5, 10, 15]);
+    expect(minutes(50)).toEqual([0, 15, 30, 45, 60]);
+    expect(minutes(130)).toEqual([0, 60, 120, 180]);
+    expect(minutes(60)).toEqual([0, 15, 30, 45, 60]);
+  });
+  it("still has a scale when there's nothing to show", () => {
+    expect(minutes(0)).toEqual([0, 5]);
   });
 });

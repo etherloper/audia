@@ -50,3 +50,13 @@ export function streaks(secondsByDay: Map<string, number>, today: Date): { curre
   }
   return { current, longest: Math.max(longest, current) };
 }
+
+/**
+ * Evenly spaced values (in seconds, from 0) for the listening chart's scale,
+ * reaching at least `maxSecs` in four steps or fewer.
+ */
+export function axisTicks(maxSecs: number): number[] {
+  const minutes = Math.max(maxSecs / 60, 1);
+  const step = [5, 15, 30, 60, 120, 180, 240].find((s) => minutes / s <= 4) ?? 360;
+  return Array.from({ length: Math.ceil(minutes / step) + 1 }, (_, i) => i * step * 60);
+}

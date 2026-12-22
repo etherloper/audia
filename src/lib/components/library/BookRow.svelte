@@ -12,7 +12,7 @@
   import { uiState } from "../../state/ui.svelte";
   import { playerState } from "../../state/player.svelte";
   import { libraryState } from "../../state/library.svelte";
-  import { coverSrc } from "../../utils/covers";
+  import CoverImage from "../shared/CoverImage.svelte";
   import { formatDurationShort } from "../../utils/format";
   import { bookMenuItems } from "../../utils/bookMenu";
   import ContextMenu from "../shared/ContextMenu.svelte";
@@ -63,7 +63,7 @@
   <!-- Cover, with a play button on hover -->
   <div class="relative h-10 w-10 overflow-hidden rounded-md ring-1 ring-black/5 dark:ring-white/10">
     {#if book.cover_art}
-      <img src={coverSrc(book.cover_art)} alt="" loading="lazy" decoding="async" class="h-full w-full object-cover" />
+      <CoverImage cover={book.cover_art} loading="lazy" decoding="async" />
     {:else}
       <div class="h-full w-full bg-gradient-to-br from-warm-200 to-warm-300 dark:from-neutral-800 dark:to-neutral-900"></div>
     {/if}

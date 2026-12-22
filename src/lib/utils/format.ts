@@ -51,3 +51,13 @@ export function formatBytes(bytes: number): string {
   }
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
+
+/** Rounded length of time without empty parts: "2h", "1h 5m", "40m", "<1m", "0m". */
+export function formatHoursMinutes(totalSeconds: number): string {
+  if (totalSeconds <= 0) return "0m";
+  if (totalSeconds < 60) return "<1m";
+  const minutes = Math.round(totalSeconds / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return [h > 0 ? `${h}h` : "", m > 0 ? `${m}m` : ""].filter(Boolean).join(" ");
+}

@@ -1,7 +1,10 @@
 /** Playback preferences, persisted to localStorage. */
 
+import { snapSpeed } from "../utils/playback";
+
 export const SKIP_OPTIONS = [10, 15, 30, 45, 60] as const;
 export const REWIND_ON_RESUME_OPTIONS = [0, 2, 5, 10] as const;
+/** Speeds the [ and ] keys step through; the speed menu also has finer steps */
 export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3] as const;
 
 function readNumber(key: string, fallback: number, allowed?: readonly number[]): number {
@@ -48,7 +51,7 @@ function createSettingsState() {
   let closeToTray = $state(readBool("audia-close-to-tray", false));
   let miniAlwaysOnTop = $state(readBool("audia-mini-always-on-top", true));
   let voiceBoost = $state(readBool("audia-voice-boost", false));
-  let defaultSpeed = $state(readNumber("audia-default-speed", 1, PLAYBACK_SPEEDS));
+  let defaultSpeed = $state(snapSpeed(readNumber("audia-default-speed", 1)));
   let progressScope = $state<"chapter" | "book">(
     (() => {
       try {

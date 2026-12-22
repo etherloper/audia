@@ -2,6 +2,8 @@
   import type { Book } from "../../types";
   import { libraryState } from "../../state/library.svelte";
   import { uiState } from "../../state/ui.svelte";
+  import { playerState } from "../../state/player.svelte";
+  import ContinuePanel from "./ContinuePanel.svelte";
   import BookCard from "../library/BookCard.svelte";
   import ShelfCarousel from "../shared/ShelfCarousel.svelte";
 
@@ -16,6 +18,13 @@
     result.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
     return result.map((r) => r.book);
   });
+
+  // The panel at the top: the book in the player, otherwise the one you last listened to
+  let featured = $derived.by((): Book | undefined => {
+    const loaded = playerState.currentBookId !== null ? libraryState.getBook(playerState.currentBookId) : undefined;
+    return loaded && !libraryState.isFinished(loaded.id) ? loaded : continueListening[0];
+  });
+  let otherInProgress = $derived(continueListening.filter((b) => b.id !== featured?.id));
 
   // Shelves are horizontal rows showing a few books at a time; "See all" opens the full list
   const SHELF_LIMIT = 20;
@@ -62,43 +71,49 @@
     <!-- Shelves wait for the library to load (the sidebar says "Loading library…"),
          so there's no flash of "Your library is empty" -->
     {#if libraryState.loaded}
-      <!-- Continue Listening -->
-      <section class="mt-6">
-        <div class="mb-3 flex items-end justify-between">
-          <div>
-            <h2 class="text-[15px] font-semibold">Continue Listening</h2>
-            <p class="mt-0.5 text-[12px] text-warm-500 dark:text-neutral-500">
-              Pick up where you left off
-            </p>
-          </div>
-          {#if continueListening.length > 0}
-            <button
-              onclick={seeAllInProgress}
-              class="text-[12px] font-medium text-warm-500 transition-colors hover:text-warm-800 dark:text-neutral-500 dark:hover:text-white"
-            >
-              See all →
-            </button>
-          {/if}
-        </div>
+      {#if featured}
+        <ContinuePanel book={featured} />
+      {/if}
 
-        {#if continueListening.length === 0}
-          <div class="flex items-center gap-3 rounded-xl border border-dashed border-warm-200 bg-warm-50/60 px-4 py-5 text-[13px] text-warm-500 dark:border-neutral-800 dark:bg-neutral-900/40 dark:text-neutral-500">
-            <svg class="h-5 w-5 shrink-0 text-warm-400 dark:text-neutral-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
-              <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <span>Start playing any book and it'll appear here.</span>
+      <!-- Continue Listening: the other books you're partway through -->
+      {#if !featured || otherInProgress.length > 0}
+        <section class="mt-8">
+          <div class="mb-3 flex items-end justify-between">
+            <div>
+              <h2 class="text-[15px] font-semibold">Continue Listening</h2>
+              <p class="mt-0.5 text-[12px] text-warm-500 dark:text-neutral-500">
+                {featured ? "Other books you're partway through" : "Pick up where you left off"}
+              </p>
+            </div>
+            {#if otherInProgress.length > 0}
+              <button
+                onclick={seeAllInProgress}
+                class="text-[12px] font-medium text-warm-500 transition-colors hover:text-warm-800 dark:text-neutral-500 dark:hover:text-white"
+              >
+                See all →
+              </button>
+            {/if}
           </div>
-        {:else}
-          <ShelfCarousel label="Continue listening">
-            {#each continueListening.slice(0, SHELF_LIMIT) as book (book.id)}
-              <div class="w-[180px] shrink-0 snap-start">
-                <BookCard {book} />
-              </div>
-            {/each}
-          </ShelfCarousel>
-        {/if}
-      </section>
+
+          {#if otherInProgress.length === 0}
+            <div class="flex items-center gap-3 rounded-xl border border-dashed border-warm-200 bg-warm-50/60 px-4 py-5 text-[13px] text-warm-500 dark:border-neutral-800 dark:bg-neutral-900/40 dark:text-neutral-500">
+              <svg class="h-5 w-5 shrink-0 text-warm-400 dark:text-neutral-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span>Start playing any book and it'll appear here.</span>
+            </div>
+          {:else}
+            <ShelfCarousel label="Continue listening">
+              {#each otherInProgress.slice(0, SHELF_LIMIT) as book (book.id)}
+                <div class="w-[180px] shrink-0 snap-start">
+                  <BookCard {book} />
+                </div>
+              {/each}
+            </ShelfCarousel>
+          {/if}
+        </section>
+      {/if}
 
       <!-- Recently added -->
       {#if recentlyAdded.length > 0}

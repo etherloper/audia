@@ -35,11 +35,11 @@ Audia is developed and tested mainly on Windows; the macOS and Linux builds are 
 - Genres read from your files, plus your own tags.
 - Quick search (Ctrl+K, or ⌘K on macOS) across books, authors, series, genres, tags and bookmark notes.
 - Covers and chapters read from the files themselves, including the chapter markers inside .m4b and other single-file books.
-- Edit any book's details. "Find online" offers covers and descriptions from Open Library and Google Books to choose from.
+- Edit any book's details. "Find online" searches Apple Books and Open Library, and you choose which details to use. "Find missing covers & descriptions" in Settings does this for every book that needs it, then lists what it changed so you can undo any of it.
 
 **Listening**
 - Every book remembers its position, chapter and speed.
-- Speed from 0.5× to 3×, adjustable skip lengths, and a short rewind when you resume after a pause.
+- Speed from 0.5× to 3× in 0.05× steps, adjustable skip lengths, and a short rewind when you resume after a pause.
 - Bookmarks with notes, exportable as Markdown.
 - Sleep timer, including "end of chapter".
 - Voice boost to make quiet narration easier to hear.
@@ -77,7 +77,7 @@ A book can be a folder of audio files (one per chapter, ordered by track number 
 
 ## Privacy
 
-Audia runs entirely on your computer. The only time it goes online is when you click **Find online** (for one book) or **Find missing covers & descriptions** (in Settings). Those send a book's title and author to Open Library and Google Books to look up covers and descriptions. Nothing else leaves your computer.
+Audia runs entirely on your computer. The only time it goes online is when you click **Find online** (for one book) or **Find missing covers & descriptions** (in Settings). Those send a book's title and author to Apple Books and Open Library to look up its details and cover. Nothing else leaves your computer.
 
 ## Keyboard shortcuts
 

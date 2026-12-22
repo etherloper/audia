@@ -64,7 +64,7 @@ function createPlayerState() {
   if (settingsState.voiceBoost) audioEngine.setVoiceBoost(true);
   audioEngine.onBoostUnavailable = () => {
     settingsState.voiceBoost = false;
-    uiState.showToast("Voice boost isn't available for this audio, so it's been turned off.");
+    uiState.showToast("Voice boost turned off", { detail: "It isn't available for this audio." });
   };
 
   function chapterDuration(index: number): number {
@@ -186,7 +186,8 @@ function createPlayerState() {
     logWarn(`Couldn't load audio file ${chapter.file_path} (book ${chapter.book_id})`);
     const bookId = chapter.book_id;
     const fileName = chapter.file_path.split(/[\\/]/).pop();
-    uiState.showToast(`Couldn't play "${fileName}". The book's files may have been moved or deleted.`, {
+    uiState.showToast("Couldn't play this book", {
+      detail: `"${fileName}" may have been moved or deleted.`,
       kind: "error",
       durationMs: 12000,
       action: {
@@ -236,7 +237,7 @@ function createPlayerState() {
     );
     await libraryState.loadProgress();
     const book = libraryState.getBook(currentBookId);
-    if (book) uiState.showToast(`Finished "${book.title}".`, { kind: "success" });
+    if (book) uiState.showToast("Book finished", { detail: book.title, cover: book.cover_art, kind: "success" });
   }
 
   function startSaveTimer() {
@@ -318,7 +319,11 @@ function createPlayerState() {
     if (chapters.length === 0) return;
 
     // Save the outgoing book's position before switching
-    if (currentBookId !== null && currentBookId !== bookId) await saveProgress();
+    if (currentBookId !== null && currentBookId !== bookId) {
+      await saveProgress();
+      // Its page now shows the saved place rather than the live one, so bring that up to date
+      await libraryState.loadProgress();
+    }
 
     // Work out where to resume before switching anything, so the UI never shows the
     // book at chapter 1 while the saved position is still being read
@@ -450,7 +455,7 @@ function createPlayerState() {
     setVoiceBoost(on: boolean): void {
       const result = audioEngine.setVoiceBoost(on);
       settingsState.voiceBoost = result;
-      if (on && !result) uiState.showToast("Voice boost isn't available for this audio.");
+      if (on && !result) uiState.showToast("Voice boost isn't available for this audio");
     },
 
     toggleMute(): void {
@@ -473,7 +478,7 @@ function createPlayerState() {
       const chapterIndex = currentChapterIndex;
       const position = currentTime;
       await libraryState.addBookmark(currentBookId, chapterIndex, position);
-      uiState.showToast(`Bookmark added · Ch ${chapterIndex + 1} · ${formatDuration(position)}`, { durationMs: 2500, kind: "success" });
+      uiState.showToast("Bookmark added", { detail: `Chapter ${chapterIndex + 1} · ${formatDuration(position)}`, durationMs: 2500, kind: "success" });
     },
 
     async stop(): Promise<void> {

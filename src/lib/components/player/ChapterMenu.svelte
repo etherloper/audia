@@ -39,9 +39,9 @@
     if (!open) return;
     // Bring the current chapter into view
     await tick();
-    listEl
-      ?.querySelector<HTMLElement>(`[data-index="${playerState.currentChapterIndex}"]`)
-      ?.scrollIntoView({ block: "center" });
+    // Scrolls just the list; scrollIntoView would also shift the panel around it
+    const row = listEl?.querySelector<HTMLElement>(`[data-index="${playerState.currentChapterIndex}"]`);
+    if (listEl && row) listEl.scrollTop = row.offsetTop - (listEl.clientHeight - row.offsetHeight) / 2;
   }
 
   function choose(i: number) {
@@ -56,14 +56,11 @@
       onclick={toggle}
       aria-haspopup="menu"
       aria-expanded={open}
-      class="flex h-8 w-8 items-center justify-center rounded-lg transition-all duration-200 active:scale-90
-        {open
-          ? 'bg-warm-200/50 text-warm-800 dark:bg-white/[0.08] dark:text-white'
-          : 'text-warm-400 hover:bg-warm-200/40 hover:text-warm-800 dark:text-neutral-500 dark:hover:bg-white/[0.06] dark:hover:text-white'}"
+      class="btn-icon h-8 w-8"
       title="Chapters"
       aria-label="Chapters"
     >
-      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <svg class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
         <path d="M9 6h11M9 12h11M9 18h11" />
         <circle cx="4.5" cy="6" r="1" fill="currentColor" />
         <circle cx="4.5" cy="12" r="1" fill="currentColor" />
@@ -75,12 +72,12 @@
       <div
         role="menu"
         aria-label="Chapters"
-        class="menu-surface animate-scaleIn absolute bottom-full right-0 mb-2 flex max-h-[min(420px,60vh)] w-80 flex-col overflow-hidden rounded-xl border shadow-xl shadow-black/10 dark:shadow-black/40"
+        class="menu-surface animate-scaleIn absolute bottom-full right-0 mb-8 flex max-h-[min(420px,60vh)] w-80 flex-col overflow-hidden rounded-xl border shadow-xl shadow-black/10 dark:shadow-black/40"
       >
         <p class="shrink-0 px-3.5 pt-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-warm-400 dark:text-neutral-500">
           Chapters &middot; {playerState.currentChapterIndex + 1} of {playerState.currentChapters.length}
         </p>
-        <div class="min-h-0 flex-1 overflow-y-auto pb-1.5" bind:this={listEl}>
+        <div class="relative min-h-0 flex-1 overflow-y-auto pb-1.5" bind:this={listEl}>
           {#each playerState.currentChapters as chapter, i (chapter.id)}
             {@const current = i === playerState.currentChapterIndex}
             {@const done = i < finishedBefore && !current}

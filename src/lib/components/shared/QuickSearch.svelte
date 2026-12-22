@@ -14,7 +14,7 @@
   import { playerState } from "../../state/player.svelte";
   import { uiState } from "../../state/ui.svelte";
   import { getDb } from "../../utils/db";
-  import { coverSrc } from "../../utils/covers";
+  import CoverImage from "./CoverImage.svelte";
   import { formatDuration } from "../../utils/format";
   import { quickSearch, type NoteRef, type QuickResult } from "../../utils/quickSearch";
 
@@ -194,7 +194,7 @@
             {#if result.kind === "book"}
               <div class="h-9 w-9 shrink-0 overflow-hidden rounded bg-warm-200 dark:bg-neutral-800">
                 {#if result.book.cover_art}
-                  <img src={coverSrc(result.book.cover_art)} alt="" class="h-full w-full object-cover" />
+                  <CoverImage cover={result.book.cover_art} />
                 {/if}
               </div>
               <div class="min-w-0 flex-1">

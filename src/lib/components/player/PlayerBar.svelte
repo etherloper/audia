@@ -1,15 +1,14 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { playerState } from "../../state/player.svelte";
   import { libraryState } from "../../state/library.svelte";
   import { uiState } from "../../state/ui.svelte";
-  import { coverSrc } from "../../utils/covers";
+  import CoverImage from "../shared/CoverImage.svelte";
   import { formatTimeLeft } from "../../utils/format";
   import ProgressBar from "./ProgressBar.svelte";
   import PlaybackControls from "./PlaybackControls.svelte";
   import SleepTimer from "./SleepTimer.svelte";
   import ChapterMenu from "./ChapterMenu.svelte";
-  import SpeedSlider from "../shared/SpeedSlider.svelte";
+  import SpeedMenu from "./SpeedMenu.svelte";
   import { modKey, shiftKey } from "../../utils/platform";
   import { miniPlayerState } from "../../state/miniPlayer.svelte";
 
@@ -18,19 +17,6 @@
       ? libraryState.getBook(playerState.currentBookId)
       : null,
   );
-
-  let showSpeedMenu = $state(false);
-  let speedMenuEl: HTMLDivElement | undefined = $state();
-
-  onMount(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (showSpeedMenu && speedMenuEl && !speedMenuEl.contains(e.target as Node)) {
-        showSpeedMenu = false;
-      }
-    }
-    window.addEventListener("mousedown", handleClickOutside);
-    return () => window.removeEventListener("mousedown", handleClickOutside);
-  });
 
   function addBookmark() {
     playerState.addBookmark();
@@ -52,7 +38,7 @@
         >
           {#if book?.cover_art}
             <div class="h-12 w-12 shrink-0 overflow-hidden rounded-md shadow-md shadow-black/20 ring-1 ring-black/5 dark:ring-white/10">
-              <img src={coverSrc(book.cover_art)} alt="" class="h-full w-full object-cover" />
+              <CoverImage cover={book.cover_art} />
             </div>
           {:else}
             <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-warm-200/60 dark:bg-white/[0.06]">
@@ -65,11 +51,11 @@
             <p class="truncate text-[13px] font-semibold leading-tight">
               {book?.title ?? "Unknown"}
             </p>
-            <p class="mt-0.5 flex min-w-0 gap-1 text-[11px] leading-tight text-warm-500 dark:text-neutral-500">
+            <p class="mt-0.5 flex min-w-0 gap-1 text-[12px] leading-tight text-warm-600 dark:text-neutral-400">
               <span class="truncate">{playerState.currentChapter?.title ?? ""}</span>
-              <!-- Real time left in the book at the current speed -->
+              <!-- Real time left in the book at the current speed; narrow windows only have room for the chapter -->
               <span
-                class="shrink-0 tabular-nums text-warm-400 dark:text-neutral-600"
+                class="shrink-0 tabular-nums max-[900px]:hidden"
                 title="Time left in book at {playerState.playbackRate}×"
               >
                 &middot; {formatTimeLeft(playerState.bookRemainingSecs / playerState.playbackRate)} left
@@ -80,7 +66,7 @@
       </div>
 
       <!-- Center: transport controls stacked over the seek bar -->
-      <div class="flex w-[42vw] min-w-[340px] max-w-[620px] flex-col items-center gap-0.5">
+      <div class="flex w-[42vw] min-w-[340px] max-w-[620px] flex-col items-center gap-1">
         <PlaybackControls />
         <div class="w-full">
           <ProgressBar />
@@ -88,61 +74,27 @@
       </div>
 
       <!-- Right: speed, bookmark, sleep timer, volume -->
-      <div class="flex items-center justify-end gap-1">
-        <div class="relative" bind:this={speedMenuEl}>
-          <button
-            onclick={() => (showSpeedMenu = !showSpeedMenu)}
-            class="flex h-8 min-w-[42px] items-center justify-center rounded-lg px-2 text-[12px] font-bold tabular-nums transition-all duration-200 active:scale-95
-              {playerState.playbackRate !== 1
-                ? 'text-accent-600 hover:bg-warm-200/50 dark:text-accent-400 dark:hover:bg-white/[0.06]'
-                : 'text-warm-500 hover:bg-warm-200/50 hover:text-warm-800 dark:text-neutral-400 dark:hover:bg-white/[0.06] dark:hover:text-white'}"
-            title="Playback speed"
-          >
-            {playerState.playbackRate}x
-          </button>
-          {#if showSpeedMenu}
-            <div
-              role="dialog"
-              aria-label="Playback speed"
-              class="menu-surface animate-scaleIn absolute bottom-full left-1/2 mb-2 w-[260px] -translate-x-1/2 rounded-xl border px-4 pb-3 pt-3.5 shadow-xl shadow-black/10 dark:shadow-black/40"
-            >
-              <div class="mb-3 flex items-baseline justify-between">
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-warm-400 dark:text-neutral-500">Speed</p>
-                <div class="flex items-baseline gap-2">
-                  {#if playerState.playbackRate !== 1}
-                    <button
-                      onclick={() => playerState.setPlaybackRate(1)}
-                      class="text-[11px] font-medium text-warm-400 transition-colors hover:text-warm-800 dark:text-neutral-500 dark:hover:text-white"
-                    >
-                      Reset
-                    </button>
-                  {/if}
-                  <p class="text-[17px] font-bold tabular-nums">{playerState.playbackRate}×</p>
-                </div>
-              </div>
-              <SpeedSlider value={playerState.playbackRate} onchange={(v) => playerState.setPlaybackRate(v)} />
-            </div>
-          {/if}
-        </div>
-
+      <div class="flex items-center justify-end gap-0.5">
+        <SpeedMenu />
         <ChapterMenu />
         <button
           onclick={addBookmark}
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-warm-400 transition-all duration-200 hover:bg-warm-200/40 hover:text-warm-800 active:scale-90 dark:text-neutral-500 dark:hover:bg-white/[0.06] dark:hover:text-white"
+          class="btn-icon h-8 w-8"
           title="Add bookmark (B)"
+          aria-label="Add bookmark"
         >
-          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <svg class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">
             <path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
           </svg>
         </button>
         <SleepTimer />
         <button
           onclick={() => miniPlayerState.enter()}
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-warm-400 transition-all duration-200 hover:bg-warm-200/40 hover:text-warm-800 active:scale-90 dark:text-neutral-500 dark:hover:bg-white/[0.06] dark:hover:text-white"
+          class="btn-icon h-8 w-8"
           title="Mini player ({modKey}+{shiftKey}+M)"
           aria-label="Switch to mini player"
         >
-          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
             <rect x="2" y="4" width="20" height="16" rx="2" />
             <rect x="12" y="12" width="8" height="6" rx="1" fill="currentColor" stroke="none" />
           </svg>
@@ -152,7 +104,7 @@
              or focused, and lingers briefly after the mouse leaves -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
-          class="group/volume relative ml-1 flex items-center"
+          class="group/volume relative flex items-center"
           onwheel={(e) => {
             e.preventDefault();
             const delta = e.deltaY < 0 ? 0.05 : -0.05;
@@ -161,20 +113,21 @@
         >
           <button
             onclick={() => playerState.toggleMute()}
-            class="flex h-8 w-8 items-center justify-center rounded-lg text-warm-500 transition-all duration-200 hover:text-warm-800 active:scale-90 dark:text-neutral-400 dark:hover:text-white"
+            class="btn-icon h-8 w-8"
             title={playerState.volume > 0 ? "Mute" : "Unmute"}
+            aria-label={playerState.volume > 0 ? "Mute" : "Unmute"}
           >
             {#if playerState.volume === 0}
-              <svg class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <svg class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
                 <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
               </svg>
             {:else if playerState.volume < 0.5}
-              <svg class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <svg class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
               </svg>
             {:else}
-              <svg class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <svg class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
               </svg>
             {/if}

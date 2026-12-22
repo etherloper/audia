@@ -36,14 +36,14 @@
 <div class="relative" bind:this={menuEl}>
   <button
     onclick={() => (showMenu = !showMenu)}
-    class="relative flex h-8 w-8 items-center justify-center rounded-lg transition-all duration-200
-      {isActive
-        ? 'text-warm-800 bg-warm-200/50 dark:text-white dark:bg-white/[0.08]'
-        : 'text-warm-400 hover:text-warm-800 hover:bg-warm-200/40 active:scale-90 dark:text-neutral-500 dark:hover:text-white dark:hover:bg-white/[0.06]'}"
+    aria-haspopup="menu"
+    aria-expanded={showMenu}
+    aria-label={isActive ? `Sleep timer: ${sleepTimerState.display}` : "Sleep timer"}
+    class="btn-icon relative h-8 w-8 {isActive ? '!text-accent-600 dark:!text-accent-400' : ''}"
     title={isActive ? `Sleep: ${sleepTimerState.display}` : "Sleep timer"}
   >
-    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-      <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+    <svg class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
     </svg>
     {#if isActive}
       <span class="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-warm-700 px-0.5 text-[8px] font-bold text-white dark:bg-white dark:text-black">
@@ -56,7 +56,7 @@
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="menu-surface animate-scaleIn absolute bottom-full right-0 mb-2 w-48 overflow-hidden rounded-xl border py-1.5 shadow-xl shadow-black/10 dark:shadow-black/40"
+      class="menu-surface animate-scaleIn absolute bottom-full right-0 mb-8 w-48 overflow-hidden rounded-xl border py-1.5 shadow-xl shadow-black/10 dark:shadow-black/40"
       onmousedown={(e) => e.stopPropagation()}
       onclick={(e) => e.stopPropagation()}
     >

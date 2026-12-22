@@ -8,11 +8,20 @@ export interface ToastAction {
 
 export type ToastKind = "info" | "success" | "error";
 
-export interface Toast {
+interface ToastOptions {
+  /** A quieter second line: the book's title, a reason, where a file went */
+  detail?: string;
+  /** The cover of the book it's about, shown instead of an icon */
+  cover?: string | null;
+  action?: ToastAction;
+}
+
+export interface Toast extends ToastOptions {
   message: string;
   kind: ToastKind;
-  action?: ToastAction;
   durationMs: number;
+  /** Stays open while pointed at. False when its action really does run out. */
+  pausable: boolean;
   /** Changes for every toast, so its countdown restarts even if the text repeats */
   id: number;
 }
@@ -41,6 +50,23 @@ function createUIState() {
   let toast = $state<Toast | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   let toastCount = 0;
+  let toastPaused = $state(false);
+  /** When the running countdown ends, and what's left of a paused one */
+  let toastEndsAt = 0;
+  let toastRemaining = 0;
+
+  function closeToast() {
+    toast = null;
+    toastPaused = false;
+    if (toastTimer !== null) clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+
+  function startToastTimer(ms: number) {
+    if (toastTimer !== null) clearTimeout(toastTimer);
+    toastEndsAt = Date.now() + ms;
+    toastTimer = setTimeout(closeToast, ms);
+  }
 
   let navHistory: NavEntry[] = [];
   let navForward: NavEntry[] = [];
@@ -69,6 +95,8 @@ function createUIState() {
       root.style.setProperty("--color-accent-fg", preset.fg);
     }
   }
+
+  let settingsSection: string | null = null;
 
   function applyTheme(mode: ThemeMode) {
     const isDark =
@@ -129,19 +157,30 @@ function createUIState() {
     get toast() {
       return toast;
     },
-    showToast(message: string, options: { durationMs?: number; action?: ToastAction; kind?: ToastKind } = {}) {
+    get toastPaused() {
+      return toastPaused;
+    },
+    showToast(message: string, options: ToastOptions & { durationMs?: number; kind?: ToastKind; pausable?: boolean } = {}) {
       const durationMs = options.durationMs ?? (options.action ? 10000 : 5000);
-      toast = { message, kind: options.kind ?? "info", action: options.action, durationMs, id: ++toastCount };
-      if (toastTimer !== null) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        toast = null;
-        toastTimer = null;
-      }, durationMs);
+      toast = { ...options, message, kind: options.kind ?? "info", durationMs, pausable: options.pausable ?? true, id: ++toastCount };
+      toastPaused = false;
+      startToastTimer(durationMs);
     },
     dismissToast() {
-      toast = null;
-      if (toastTimer !== null) clearTimeout(toastTimer);
+      closeToast();
+    },
+    /** Hold the toast open, while it's pointed at or focused. */
+    pauseToast() {
+      if (!toast?.pausable || toastPaused || toastTimer === null) return;
+      clearTimeout(toastTimer);
       toastTimer = null;
+      toastRemaining = Math.max(0, toastEndsAt - Date.now());
+      toastPaused = true;
+    },
+    resumeToast() {
+      if (!toast || !toastPaused) return;
+      toastPaused = false;
+      startToastTimer(toastRemaining);
     },
 
     navigateToBook(bookId: number) {
@@ -159,9 +198,17 @@ function createUIState() {
       currentView = "library";
       selectedBookId = null;
     },
-    navigateToSettings() {
+    /** Open Settings, optionally at one of its sections. */
+    navigateToSettings(section?: string) {
       pushNav();
+      settingsSection = section ?? null;
       currentView = "settings";
+    },
+    /** The section Settings was asked to open at, once. */
+    takeSettingsSection(): string | null {
+      const section = settingsSection;
+      settingsSection = null;
+      return section;
     },
     navigateToStats() {
       pushNav();

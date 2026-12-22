@@ -44,7 +44,7 @@ function createSleepTimer() {
       fadeOut(5000);
     } else if (left <= 60_000 && !warned) {
       warned = true;
-      uiState.showToast("Sleep timer ends in 1 minute.", {
+      uiState.showToast("Sleep timer ends in 1 minute", {
         durationMs: 15_000,
         action: { label: `+${EXTEND_MINUTES} min`, run: () => extend() },
       });

@@ -1,227 +1,168 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { libraryState } from "../../state/library.svelte";
+  import { showBooksWithStatus } from "../../state/showBooks";
+  import { uiState } from "../../state/ui.svelte";
   import { getDb } from "../../utils/db";
-  import ListeningHistory from "./ListeningHistory.svelte";
+  import { formatHoursMinutes } from "../../utils/format";
+  import { streaks } from "../../utils/listening";
+  import { logError } from "../../utils/log";
+  import CoverImage from "../shared/CoverImage.svelte";
+  import ListeningChart from "./ListeningChart.svelte";
 
-  let totalListenedSecs = $state(0);
-  let loading = $state(true);
+  const TOP_BOOKS = 5;
+
+  let secondsByDay = $state(new Map<string, number>());
+  let secondsByBook = $state<{ book_id: number; secs: number }[]>([]);
+  let status = $state<"loading" | "ready" | "failed">("loading");
 
   onMount(async () => {
-    const db = await getDb();
-    const result = await db.select<{ total: number }[]>(
-      "SELECT COALESCE(SUM(listened_secs), 0) as total FROM progress",
-    );
-    totalListenedSecs = result[0]?.total ?? 0;
-    loading = false;
+    try {
+      const db = await getDb();
+      const [days, books] = await Promise.all([
+        db.select<{ day: string; secs: number }[]>("SELECT day, SUM(seconds) AS secs FROM listening_log GROUP BY day"),
+        db.select<{ book_id: number; secs: number }[]>("SELECT book_id, listened_secs AS secs FROM progress WHERE listened_secs > 0 ORDER BY listened_secs DESC"),
+      ]);
+      secondsByDay = new Map(days.map((r) => [r.day, r.secs]));
+      secondsByBook = books;
+      status = "ready";
+    } catch (e) {
+      logError("Loading stats failed", e);
+      status = "failed";
+    }
   });
 
-  let hours = $derived(Math.floor(totalListenedSecs / 3600));
-  let minutes = $derived(Math.floor((totalListenedSecs % 3600) / 60));
-  let seconds = $derived(Math.floor(totalListenedSecs % 60));
+  let totalSecs = $derived(secondsByBook.reduce((sum, b) => sum + b.secs, 0));
+  let totalHours = $derived(Math.floor(totalSecs / 3600));
+  let totalMinutes = $derived(Math.floor((totalSecs % 3600) / 60));
+  let streak = $derived(streaks(secondsByDay, new Date()));
 
-  let booksFinished = $derived(
-    libraryState.books.filter((b) => libraryState.progressMap.get(b.id)?.finished_at).length,
+  // Under a minute isn't worth ranking
+  let topBooks = $derived(
+    secondsByBook.flatMap(({ book_id, secs }) => {
+      const book = libraryState.getBook(book_id);
+      return book && secs >= 60 ? [{ book, secs }] : [];
+    }).slice(0, TOP_BOOKS),
   );
 
-  let booksInProgress = $derived.by(() => {
-    return libraryState.books.filter((b) => {
-      const prog = libraryState.progressMap.get(b.id);
-      return !!prog && prog.book_position_secs > 0 && !prog.finished_at;
-    }).length;
-  });
+  let bookCount = $derived(libraryState.books.length);
+  let finished = $derived(libraryState.books.filter((b) => libraryState.progressMap.get(b.id)?.finished_at).length);
+  let inProgress = $derived(
+    libraryState.books.filter((b) => {
+      const progress = libraryState.progressMap.get(b.id);
+      return !!progress && progress.book_position_secs > 0 && !progress.finished_at;
+    }).length,
+  );
+  let favourites = $derived(libraryState.books.filter((b) => b.is_favourite === 1).length);
+  let seriesCount = $derived(new Set(libraryState.books.flatMap((b) => (b.series ? [b.series] : []))).size);
 
-  let booksNotStarted = $derived(libraryState.books.length - booksFinished - booksInProgress);
-  let booksTotal = $derived(libraryState.books.length);
-  let booksFavourited = $derived(libraryState.books.filter((b) => b.is_favourite === 1).length);
+  // One hue from strong to faint, as these are stages of the same thing
+  let stages = $derived([
+    { status: "finished", label: "Finished", count: finished, fill: "bg-accent-600 dark:bg-accent-500" },
+    { status: "in-progress", label: "In progress", count: inProgress, fill: "bg-accent-600/50 dark:bg-accent-500/50" },
+    { status: "not-started", label: "Not started", count: bookCount - finished - inProgress, fill: "bg-warm-800/15 dark:bg-white/15" },
+  ] as const);
 
-  let completionPct = $derived(booksTotal > 0 ? Math.round((booksFinished / booksTotal) * 100) : 0);
-  let circumference = 2 * Math.PI * 34;
-  let strokeDashoffset = $derived(circumference - (completionPct / 100) * circumference);
+  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const muted = "text-warm-600 dark:text-neutral-400";
+  const heading = "text-[18px] font-semibold tracking-tight";
 </script>
 
-<div class="flex h-full flex-col overflow-y-auto">
-  <!-- Header -->
-  <div class="px-6 pt-5 pb-4">
-    <h1 class="text-xl font-bold tracking-tight">Stats</h1>
-    <p class="mt-0.5 text-[13px] text-warm-500 dark:text-neutral-500">Your listening journey</p>
+{#snippet figure(label: string, value: string)}
+  <div>
+    <p class="text-[13px] {muted}">{label}</p>
+    <p class="mt-1 text-[22px] font-semibold leading-tight tracking-tight">{value}</p>
   </div>
+{/snippet}
 
-  {#if loading}
-    <div class="flex flex-1 items-center justify-center">
-      <div class="h-5 w-5 animate-spin rounded-full border-2 border-warm-300 border-t-warm-700 dark:border-neutral-700 dark:border-t-neutral-300"></div>
-    </div>
-  {:else}
-    <div class="space-y-4 px-6 pb-8">
+<div class="relative h-full overflow-y-auto px-6 pb-10 pt-6">
+  <h1 class="text-2xl font-bold tracking-tight">Stats</h1>
 
-      <!-- Hero: Total Time Listened -->
-      <div class="relative overflow-hidden rounded-2xl bg-warm-800 p-6 text-white dark:bg-neutral-900 dark:ring-1 dark:ring-white/[0.08]">
-        <!-- Subtle texture overlay -->
-        <div class="absolute inset-0 opacity-[0.04]" style="background-image: radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px); background-size: 60px 60px;"></div>
-
-        <p class="relative text-[11px] font-semibold uppercase tracking-[0.12em] text-white/50">Total Time Listened</p>
-
-        {#if totalListenedSecs === 0}
-          <div class="relative mt-4">
-            <p class="text-[15px] font-medium text-white/60">No listening time recorded yet.</p>
-            <p class="mt-1 text-[12px] text-white/40">Start listening to track your progress.</p>
-          </div>
-        {:else}
-          <div class="relative mt-4 flex items-end gap-5">
-            {#if hours > 0}
-              <div class="flex flex-col items-center">
-                <span class="text-[52px] font-bold leading-none tabular-nums tracking-tight">{hours}</span>
-                <span class="mt-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/45">hours</span>
-              </div>
-              <span class="mb-3.5 text-[28px] font-light text-white/30">:</span>
-            {/if}
-            <div class="flex flex-col items-center">
-              <span class="text-[52px] font-bold leading-none tabular-nums tracking-tight">{String(minutes).padStart(hours > 0 ? 2 : 1, '0')}</span>
-              <span class="mt-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/45">min</span>
-            </div>
-            <span class="mb-3.5 text-[28px] font-light text-white/30">:</span>
-            <div class="flex flex-col items-center">
-              <span class="text-[52px] font-bold leading-none tabular-nums tracking-tight">{String(seconds).padStart(2, '0')}</span>
-              <span class="mt-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/45">sec</span>
-            </div>
-          </div>
-        {/if}
+  {#if status === "failed"}
+    <p class="mt-4 text-[14px] {muted}">Couldn't load your stats. Try opening this page again.</p>
+  {:else if status === "ready"}
+    <div class="max-w-6xl">
+      <!-- Headline figures -->
+      <div class="mt-6 flex flex-wrap items-end gap-x-14 gap-y-6">
+        <div>
+          <p class="text-[13px] {muted}">Total time listened</p>
+          <p class="mt-1 text-[52px] font-bold leading-none tracking-tight">
+            {#if totalHours > 0}{totalHours.toLocaleString()}<span class="ml-1 text-[24px] font-semibold {muted}">h</span>{/if}
+            {totalMinutes}<span class="ml-1 text-[24px] font-semibold {muted}">m</span>
+          </p>
+        </div>
+        {@render figure("Current streak", plural(streak.current, "day"))}
+        {@render figure("Best streak", plural(streak.longest, "day"))}
       </div>
 
-      <ListeningHistory />
+      <div class="mt-12 grid grid-cols-1 gap-x-16 gap-y-12 min-[1000px]:grid-cols-[minmax(0,1fr)_280px]">
+        <section class="min-w-0">
+          {#if secondsByDay.size > 0}
+            <ListeningChart {secondsByDay} />
+          {:else}
+            <h2 class={heading}>Listening time</h2>
+            <p class="mt-1 text-[13px] {muted}">Nothing yet. Each day's listening will show up here once you start a book.</p>
+          {/if}
+        </section>
 
-      <!-- Library Overview: completion ring + breakdown -->
-      <div class="grid grid-cols-2 gap-3">
-        <!-- Completion ring card -->
-        <div class="flex flex-col items-center justify-center rounded-2xl border border-warm-200/50 bg-warm-100/20 px-4 py-5 dark:border-white/[0.06] dark:bg-white/[0.02]">
-          <div class="relative">
-            <svg class="h-[88px] w-[88px] -rotate-90" viewBox="0 0 80 80">
-              <circle
-                cx="40" cy="40" r="34"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="6"
-                class="text-warm-200/60 dark:text-white/[0.06]"
-              />
-              <circle
-                cx="40" cy="40" r="34"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="6"
-                stroke-linecap="round"
-                stroke-dasharray={circumference}
-                stroke-dashoffset={strokeDashoffset}
-                class="text-warm-700 dark:text-white transition-all duration-700 ease-out"
-              />
-            </svg>
-            <div class="absolute inset-0 flex flex-col items-center justify-center">
-              <span class="text-[22px] font-bold tabular-nums leading-none">{completionPct}</span>
-              <span class="text-[10px] font-medium text-warm-500 dark:text-neutral-500">%</span>
+        <section>
+          <h2 class="flex items-center min-[1000px]:h-9 {heading}">Your library</h2>
+          <p class="mt-1 text-[13px] {muted}">
+            {plural(bookCount, "book")}, {plural(seriesCount, "series", "series")}, {plural(favourites, "favourite")}
+          </p>
+          {#if bookCount > 0}
+            <div class="mt-7 flex h-3 gap-0.5 overflow-hidden rounded" aria-hidden="true">
+              {#each stages as stage (stage.status)}
+                {#if stage.count > 0}
+                  <div class={stage.fill} style="flex: {stage.count} 0 3px"></div>
+                {/if}
+              {/each}
             </div>
-          </div>
-          <p class="mt-2 text-[12px] font-semibold text-warm-700 dark:text-neutral-300">Completion</p>
-          <p class="text-[11px] text-warm-400 dark:text-neutral-500">{booksFinished} of {booksTotal} books</p>
-        </div>
-
-        <!-- Book breakdown stacked card -->
-        <div class="flex flex-col justify-center gap-3 rounded-2xl border border-warm-200/50 bg-warm-100/20 px-4 py-5 dark:border-white/[0.06] dark:bg-white/[0.02]">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <div class="h-2 w-2 rounded-full bg-warm-700 dark:bg-white/70"></div>
-              <span class="text-[12px] text-warm-600 dark:text-neutral-400">Finished</span>
+            <div class="-mx-2.5 mt-3">
+              {#each stages as stage (stage.status)}
+                <button
+                  onclick={() => showBooksWithStatus(stage.status)}
+                  title="Show these books"
+                  class="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] transition-colors hover:bg-warm-800/[0.05] dark:hover:bg-white/[0.06]"
+                >
+                  <span class="h-2.5 w-2.5 shrink-0 rounded-[3px] {stage.fill}"></span>
+                  <span class="flex-1">{stage.label}</span>
+                  <span class="font-semibold tabular-nums">{stage.count}</span>
+                  <span class="w-10 text-right text-[13px] tabular-nums {muted}">{Math.round((stage.count / bookCount) * 100)}%</span>
+                </button>
+              {/each}
             </div>
-            <span class="text-[14px] font-bold tabular-nums text-warm-800 dark:text-white">{booksFinished}</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <div class="h-2 w-2 rounded-full bg-warm-400 dark:bg-neutral-500"></div>
-              <span class="text-[12px] text-warm-600 dark:text-neutral-400">In Progress</span>
-            </div>
-            <span class="text-[14px] font-bold tabular-nums text-warm-800 dark:text-white">{booksInProgress}</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <div class="h-2 w-2 rounded-full bg-warm-200 dark:bg-neutral-700"></div>
-              <span class="text-[12px] text-warm-600 dark:text-neutral-400">Not Started</span>
-            </div>
-            <span class="text-[14px] font-bold tabular-nums text-warm-800 dark:text-white">{booksNotStarted}</span>
-          </div>
-        </div>
+          {/if}
+        </section>
       </div>
 
-      <!-- Bottom row of cards -->
-      <div class="grid grid-cols-3 gap-3">
-        <!-- Total books -->
-        <div class="flex flex-col gap-1 rounded-2xl border border-warm-200/50 bg-warm-100/20 px-4 py-4 dark:border-white/[0.06] dark:bg-white/[0.02]">
-          <svg class="h-5 w-5 text-warm-400 dark:text-neutral-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-          </svg>
-          <span class="text-[26px] font-bold tabular-nums leading-tight text-warm-800 dark:text-white">{booksTotal}</span>
-          <span class="text-[11px] font-medium text-warm-400 dark:text-neutral-500">Books</span>
-        </div>
-
-        <!-- Favourites -->
-        <div class="flex flex-col gap-1 rounded-2xl border border-warm-200/50 bg-warm-100/20 px-4 py-4 dark:border-white/[0.06] dark:bg-white/[0.02]">
-          <svg class="h-5 w-5 text-red-400" fill="currentColor" viewBox="0 0 24 24">
-            <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" />
-          </svg>
-          <span class="text-[26px] font-bold tabular-nums leading-tight text-warm-800 dark:text-white">{booksFavourited}</span>
-          <span class="text-[11px] font-medium text-warm-400 dark:text-neutral-500">Favourites</span>
-        </div>
-
-        <!-- Series -->
-        <div class="flex flex-col gap-1 rounded-2xl border border-warm-200/50 bg-warm-100/20 px-4 py-4 dark:border-white/[0.06] dark:bg-white/[0.02]">
-          <svg class="h-5 w-5 text-warm-400 dark:text-neutral-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-          </svg>
-          <span class="text-[26px] font-bold tabular-nums leading-tight text-warm-800 dark:text-white">
-            {new Set(libraryState.books.filter(b => b.series).map(b => b.series)).size}
-          </span>
-          <span class="text-[11px] font-medium text-warm-400 dark:text-neutral-500">Series</span>
-        </div>
-      </div>
-
-      <!-- Progress bar visualization -->
-      {#if booksTotal > 0}
-        <div class="rounded-2xl border border-warm-200/50 bg-warm-100/20 px-5 py-4 dark:border-white/[0.06] dark:bg-white/[0.02]">
-          <p class="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-warm-400 dark:text-neutral-500">Library Breakdown</p>
-          <div class="flex h-2 overflow-hidden rounded-full">
-            {#if booksFinished > 0}
-              <div
-                class="bg-warm-700 dark:bg-white/70 transition-all duration-700"
-                style="width: {(booksFinished / booksTotal) * 100}%"
-              ></div>
-            {/if}
-            {#if booksInProgress > 0}
-              <div
-                class="bg-warm-400 dark:bg-neutral-500 transition-all duration-700"
-                style="width: {(booksInProgress / booksTotal) * 100}%"
-              ></div>
-            {/if}
-            {#if booksNotStarted > 0}
-              <div
-                class="bg-warm-200/60 dark:bg-neutral-800 transition-all duration-700"
-                style="width: {(booksNotStarted / booksTotal) * 100}%"
-              ></div>
-            {/if}
-          </div>
-          <div class="mt-3 flex items-center gap-4">
-            <div class="flex items-center gap-1.5">
-              <div class="h-2 w-2 rounded-full bg-warm-700 dark:bg-white/70"></div>
-              <span class="text-[11px] text-warm-500 dark:text-neutral-500">Finished</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <div class="h-2 w-2 rounded-full bg-warm-400 dark:bg-neutral-500"></div>
-              <span class="text-[11px] text-warm-500 dark:text-neutral-500">In Progress</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <div class="h-2 w-2 rounded-full bg-warm-200/80 dark:bg-neutral-800"></div>
-              <span class="text-[11px] text-warm-500 dark:text-neutral-500">Not Started</span>
-            </div>
-          </div>
-        </div>
+      {#if topBooks.length > 0}
+        <section class="mt-12">
+          <h2 class={heading}>Most listened</h2>
+          <ol class="-mx-2.5 mt-2">
+            {#each topBooks as { book, secs } (book.id)}
+              <li>
+                <button
+                  onclick={() => uiState.navigateToBook(book.id)}
+                  class="flex w-full items-center gap-4 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-warm-800/[0.05] dark:hover:bg-white/[0.06]"
+                >
+                  <span class="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-warm-200 dark:bg-white/[0.08]">
+                    {#if book.cover_art}<CoverImage cover={book.cover_art} loading="lazy" />{/if}
+                  </span>
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate text-[14px] font-medium">{book.title}</span>
+                    <span class="block truncate text-[13px] {muted}">{book.author}</span>
+                  </span>
+                  <span class="h-1.5 w-[28%] shrink-0" aria-hidden="true">
+                    <span class="block h-full rounded-full bg-accent-600 dark:bg-accent-500" style="width: max({(secs / topBooks[0].secs) * 100}%, 6px)"></span>
+                  </span>
+                  <span class="w-20 shrink-0 text-right text-[14px] font-medium tabular-nums">{formatHoursMinutes(secs)}</span>
+                </button>
+              </li>
+            {/each}
+          </ol>
+        </section>
       {/if}
-
     </div>
   {/if}
 </div>

@@ -1,6 +1,9 @@
 import type { Book, BookGroup, Bookmark, Chapter, FilterOption, GroupByOption, ScannedBook, SortOption, Progress } from "../types";
 import { getDb } from "../utils/db";
-import { fetchBookCover } from "../utils/covers";
+import { keepCover } from "../utils/covers";
+import { LOOKUP_SOURCES, findDetails } from "../utils/bookLookup";
+import { descriptionState } from "../utils/description";
+import { hasPerson } from "../utils/people";
 import { countValues, genresFromTag, joinList, listHas, parseList } from "../utils/tags";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -10,6 +13,27 @@ import { uiState } from "./ui.svelte";
 import { remapPosition } from "../utils/playback";
 import { logError, logWarn } from "../utils/log";
 import { SORT_LABELS, compareNames, sortBooks } from "../utils/librarySort";
+
+export interface TagFilter {
+  kind: "genre" | "tag" | "author" | "narrator";
+  name: string;
+}
+
+/** What "find missing" did for one book. */
+export interface DetailsResult {
+  bookId: number;
+  added: ("cover" | "description")[];
+  /** What the book had before, for Undo */
+  previous: { cover_art: string | null; description: string | null };
+  /** A fuller version of a cut-off description, waiting for the user's OK */
+  suggestion: string | null;
+}
+
+/** Which details a book lacks. A leftover like "Chapter 1" doesn't count as a description. */
+export function detailsNeeded(book: Book): { cover: boolean; description: boolean; fullerDescription: boolean } {
+  const state = descriptionState(book.description);
+  return { cover: !book.cover_art, description: state === "missing" || state === "placeholder", fullerDescription: state === "cut-off" };
+}
 
 function createLibraryState() {
   let books = $state<Book[]>([]);
@@ -24,12 +48,17 @@ function createLibraryState() {
     storedGroup === "author" || storedGroup === "series" || storedGroup === "genre" ? storedGroup : "none",
   );
   let filterBy = $state<FilterOption>("all");
-  /** Show only books with this genre or tag (set from the library's menu, a chip or quick search) */
-  let tagFilter = $state<{ kind: "genre" | "tag"; name: string } | null>(null);
+  /** Show only books with this genre, tag, author or narrator (set from the library's menu, a link or quick search) */
+  let tagFilter = $state<TagFilter | null>(null);
   // Settings → "Find missing covers & descriptions": progress, kept here so it
   // carries on (and stays visible) if you leave Settings while it runs
   let detailsSearch = $state<{ done: number; total: number } | null>(null);
   let detailsSearchCancelled = false;
+  /** What the last search did, until dismissed */
+  let detailsReport = $state<DetailsResult[] | null>(null);
+  // Cut-off descriptions the user chose to keep; not offered again until the app restarts
+  let keptDescriptions = $state<number[]>([]);
+  const wantsFuller = (b: Book) => detailsNeeded(b).fullerDescription && !keptDescriptions.includes(b.id);
   let viewMode = $state<"grid" | "list">(localStorage.getItem("audia-library-view") === "list" ? "list" : "grid");
   let pendingImports = $state(0);
   /** True once the library has been read from the database at startup. */
@@ -162,7 +191,11 @@ function createLibraryState() {
 
     if (tagFilter) {
       const { kind, name } = tagFilter;
-      result = result.filter((b) => listHas(kind === "genre" ? b.genres : b.tags, name));
+      result = result.filter((b) => {
+        if (kind === "author") return hasPerson(b.author, name);
+        if (kind === "narrator") return hasPerson(b.narrator, name);
+        return listHas(kind === "genre" ? b.genres : b.tags, name);
+      });
     }
 
     // Status filter
@@ -266,44 +299,72 @@ function createLibraryState() {
     get detailsSearch() {
       return detailsSearch;
     },
-    /** Books with no cover or no description, which "find missing" would look up. */
+    /** Books with no cover or no real description, which "find missing" would look up. */
     get missingDetailsCount() {
-      return books.filter((b) => !b.cover_art || !b.description?.trim()).length;
+      return books.filter((b) => detailsNeeded(b).cover || detailsNeeded(b).description).length;
+    },
+    /** Books whose description stops partway; "find missing" looks for the full text. */
+    get cutOffCount() {
+      return books.filter(wantsFuller).length;
+    },
+    get detailsReport() {
+      return detailsReport;
+    },
+    dismissDetailsReport(): void {
+      detailsReport = null;
     },
 
     /**
-     * Look up covers and descriptions online for every book missing either, three at
-     * a time. Only fills gaps; nothing already set is replaced.
+     * Look up covers and descriptions online for every book lacking either, three at
+     * a time. Fills gaps by itself; fuller versions of cut-off descriptions are only
+     * suggested. detailsReport says what happened to each book.
      */
     async findMissingDetails(): Promise<void> {
       if (detailsSearch) return;
-      const queue = books.filter((b) => !b.cover_art || !b.description?.trim());
+      const queue = books.filter((b) => detailsNeeded(b).cover || detailsNeeded(b).description || wantsFuller(b)).map((b) => b.id);
       if (queue.length === 0) return;
       detailsSearch = { done: 0, total: queue.length };
       detailsSearchCancelled = false;
-      let updated = 0;
+      detailsReport = null;
+      const results: DetailsResult[] = [];
       let reachable = false;
-      const db = await getDb();
+
+      const lookUp = async (book: Book) => {
+        const needs = detailsNeeded(book);
+        const found = await findDetails(book.title, book.author, { cover: needs.cover, description: needs.description || needs.fullerDescription });
+        reachable ||= found.reachable;
+        const coverFile = needs.cover && found.cover ? await keepCover(found.cover) : null;
+
+        // The book may have been edited or removed while this was searching
+        const now = books.find((b) => b.id === book.id);
+        if (!now) return;
+        const still = detailsNeeded(now);
+        const result: DetailsResult = { bookId: now.id, added: [], previous: { cover_art: now.cover_art, description: now.description }, suggestion: null };
+        const cover = still.cover ? coverFile : null;
+        const description = still.description ? found.description : null;
+        if (cover) result.added.push("cover");
+        if (description) result.added.push("description");
+        if (still.fullerDescription && found.description && found.description.length > (now.description?.trim().length ?? 0)) result.suggestion = found.description;
+        if (cover || description) {
+          const db = await getDb();
+          await db.execute(
+            `UPDATE books SET cover_art = COALESCE($1, cover_art), description = COALESCE($2, description),
+               updated_at = datetime('now') WHERE id = $3`,
+            [cover, description, now.id],
+          );
+        }
+        results.push(result);
+        // Show results as they arrive, without reloading for every single book
+        if (result.added.length > 0 && results.length % 10 === 0) await this.loadBooks();
+      };
 
       const worker = async () => {
-        for (let book = queue.shift(); book && !detailsSearchCancelled; book = queue.shift()) {
+        for (let id = queue.shift(); id !== undefined && !detailsSearchCancelled; id = queue.shift()) {
+          const book = books.find((b) => b.id === id);
           try {
-            const result = await fetchBookCover(book.title, book.author);
-            reachable ||= result.reachable;
-            const cover = !book.cover_art ? result.coverUrl : null;
-            const description = !book.description?.trim() ? result.description : null;
-            if (cover || description) {
-              await db.execute(
-                `UPDATE books SET cover_art = COALESCE($1, cover_art), description = COALESCE($2, description),
-                   updated_at = datetime('now') WHERE id = $3`,
-                [cover, description, book.id],
-              );
-              updated++;
-              // Show results as they arrive, without reloading for every single book
-              if (updated % 10 === 0) await this.loadBooks();
-            }
-          } catch {
-            // Skip this book
+            if (book) await lookUp(book);
+          } catch (e) {
+            logError(`Looking up details for book ${id} failed`, e);
           }
           if (detailsSearch) detailsSearch = { ...detailsSearch, done: detailsSearch.done + 1 };
         }
@@ -312,12 +373,46 @@ function createLibraryState() {
         await Promise.all([worker(), worker(), worker()]);
         await this.loadBooks();
       } finally {
-        const total = detailsSearch?.total ?? 0;
         detailsSearch = null;
-        if (detailsSearchCancelled) uiState.showToast(`Stopped. Updated ${updated} ${updated === 1 ? "book" : "books"}.`);
-        else if (!reachable) uiState.showToast("Couldn't reach Open Library or Google Books. Check your connection.", { kind: "error" });
-        else uiState.showToast(`Found details for ${updated} of ${total} ${total === 1 ? "book" : "books"}.`, { kind: "success" });
+        const updated = results.filter((r) => r.added.length > 0).length;
+        const suggestions = results.filter((r) => r.suggestion !== null).length;
+        if (results.length > 0 && !reachable) {
+          uiState.showToast(`Couldn't reach ${LOOKUP_SOURCES}`, { detail: "Check your connection.", kind: "error" });
+        } else if (results.length > 0) {
+          detailsReport = results;
+          const changed = updated > 0 ? `${updated} ${updated === 1 ? "book" : "books"} updated` : "No books were changed";
+          uiState.showToast(detailsSearchCancelled ? `Stopped, ${changed[0].toLowerCase()}${changed.slice(1)}` : changed, {
+            detail: suggestions > 0 ? `${suggestions} fuller ${suggestions === 1 ? "description" : "descriptions"} to approve` : undefined,
+            kind: updated > 0 ? "success" : "info",
+            // In Settings the results are already on the page
+            action: uiState.currentView === "settings" ? undefined : { label: "View results", run: () => uiState.navigateToSettings("library") },
+          });
+        }
       }
+    },
+
+    /** Put a book back to how it was before "find missing" changed it. */
+    async undoDetails(bookId: number): Promise<void> {
+      const result = detailsReport?.find((r) => r.bookId === bookId);
+      if (!result) return;
+      await this.updateBookMetadata(bookId, {
+        ...(result.added.includes("cover") ? { cover_art: result.previous.cover_art } : {}),
+        ...(result.added.includes("description") ? { description: result.previous.description } : {}),
+      });
+      detailsReport = detailsReport?.filter((r) => r.bookId !== bookId) ?? null;
+    },
+
+    /** Replace a cut-off description with the fuller one that was found. */
+    async acceptDescription(bookId: number): Promise<void> {
+      const result = detailsReport?.find((r) => r.bookId === bookId);
+      if (!result?.suggestion) return;
+      await this.updateBookMetadata(bookId, { description: result.suggestion });
+      detailsReport = detailsReport?.map((r) => (r.bookId === bookId ? { ...result, added: [...result.added, "description" as const], suggestion: null } : r)) ?? null;
+    },
+
+    keepDescription(bookId: number): void {
+      keptDescriptions = [...keptDescriptions, bookId];
+      detailsReport = detailsReport?.flatMap((r) => (r.bookId !== bookId ? [r] : r.added.length > 0 ? [{ ...r, suggestion: null }] : [])) ?? null;
     },
 
     cancelDetailsSearch(): void {
@@ -327,7 +422,7 @@ function createLibraryState() {
     get tagFilter() {
       return tagFilter;
     },
-    set tagFilter(v: { kind: "genre" | "tag"; name: string } | null) {
+    set tagFilter(v: TagFilter | null) {
       tagFilter = v;
     },
     get allGenres() {
@@ -347,6 +442,15 @@ function createLibraryState() {
     },
     set filterBy(v: FilterOption) {
       filterBy = v;
+    },
+    /** Whether anything is narrowing down the library: status, genre/tag or text. */
+    get isFiltered() {
+      return filterBy !== "all" || tagFilter !== null || searchQuery.trim() !== "";
+    },
+    clearFilters(): void {
+      filterBy = "all";
+      tagFilter = null;
+      searchQuery = "";
     },
     get loaded() {
       return loaded;
@@ -594,7 +698,11 @@ function createLibraryState() {
         this.deleteBook(bookId).catch(() => {});
       };
       pendingRemovals.set(bookId, setTimeout(commit, UNDO_MS));
-      uiState.showToast(`Removed "${book.title}" from your library.`, {
+      uiState.showToast("Removed from your library", {
+        detail: book.title,
+        cover: book.cover_art,
+        // The book is deleted when the time is up, so Undo can't outlast it
+        pausable: false,
         durationMs: UNDO_MS,
         action: {
           label: "Undo",
@@ -634,7 +742,7 @@ function createLibraryState() {
         // Never store image bytes in the DB — write them to the covers dir instead
         const cover = fields.cover_art?.startsWith("data:")
           ? await invoke<string>("save_cover_data_url", { dataUrl: fields.cover_art })
-          : fields.cover_art;
+          : fields.cover_art && (await keepCover(fields.cover_art));
         sets.push(`cover_art = $${idx++}`);
         vals.push(cover);
       }
@@ -644,9 +752,15 @@ function createLibraryState() {
       if (fields.genres !== undefined) { sets.push(`genres = $${idx++}`); vals.push(fields.genres); }
       if (fields.tags !== undefined) { sets.push(`tags = $${idx++}`); vals.push(fields.tags); }
       if (sets.length === 0) return;
+      const before = books.find((b) => b.id === bookId);
+      const detailsChanged =
+        (fields.cover_art !== undefined && fields.cover_art !== before?.cover_art) ||
+        (fields.description !== undefined && fields.description !== before?.description);
       sets.push(`updated_at = datetime('now')`);
       vals.push(bookId);
       await db.execute(`UPDATE books SET ${sets.join(", ")} WHERE id = $${idx}`, vals);
+      // Changed since "find missing" ran, so its Undo would lose the newer edit
+      if (detailsChanged) detailsReport = detailsReport?.map((r) => (r.bookId === bookId ? { ...r, added: [], suggestion: null } : r)) ?? null;
       await this.loadBooks();
     },
 
@@ -657,8 +771,10 @@ function createLibraryState() {
       await db.execute("DELETE FROM progress WHERE book_id = $1", [bookId]);
       await this.loadProgress();
       if (!saved) return;
-      const title = books.find((b) => b.id === bookId)?.title ?? "this book";
-      uiState.showToast(`Cleared progress for "${title}".`, {
+      const book = books.find((b) => b.id === bookId);
+      uiState.showToast("Progress cleared", {
+        detail: book?.title,
+        cover: book?.cover_art,
         action: {
           label: "Undo",
           run: async () => {
@@ -744,7 +860,7 @@ function createLibraryState() {
         ? await invoke<boolean[]>("paths_exist", { paths: newPaths })
         : [];
       if (exists.length === 0 || !exists.every(Boolean)) {
-        uiState.showToast(`That folder doesn't contain the files for "${book.title}".`, { kind: "error" });
+        uiState.showToast("That folder doesn't have this book's files", { detail: book.title, kind: "error" });
         return false;
       }
 
@@ -755,7 +871,7 @@ function createLibraryState() {
       await db.execute("UPDATE books SET folder_path = $1 WHERE id = $2", [newRoot, bookId]);
       chapters.delete(bookId);
       await this.loadBooks();
-      uiState.showToast(`Found "${book.title}".`, { kind: "success" });
+      uiState.showToast("Book found", { detail: book.title, cover: book.cover_art, kind: "success" });
       return true;
     },
 

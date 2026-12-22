@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { descriptionParagraphs, htmlToPlainText } from "./description";
+import { descriptionState, descriptionParagraphs, htmlToPlainText } from "./description";
 
 describe("descriptionParagraphs", () => {
   it("splits on each line break and drops blank lines", () => {
@@ -23,5 +23,24 @@ describe("htmlToPlainText", () => {
 
   it("decodes entities", () => {
     expect(htmlToPlainText("Tom &amp; Jerry &#8212; it&#39;s &quot;fun&quot;&hellip;")).toBe('Tom & Jerry — it\'s "fun"…');
+  });
+});
+
+describe("descriptionState", () => {
+  it("spots leftovers from file tags", () => {
+    for (const text of ["0", "Chapter 1", "Opening Credits", "Blackstone Audio, Inc.", "https://example.com/a-very-long-address-that-goes-on-for-more-than-sixty-characters"]) {
+      expect(descriptionState(text)).toBe("placeholder");
+    }
+    expect(descriptionState("  ")).toBe("missing");
+    expect(descriptionState(null)).toBe("missing");
+  });
+
+  it("spots text a tag cut short", () => {
+    expect(descriptionState("word ".repeat(50) + "and t")).toBe("cut-off");
+    expect(descriptionState("word ".repeat(49) + "the end.")).toBe("ok");
+  });
+
+  it("accepts short but real descriptions", () => {
+    expect(descriptionState("A whaling captain hunts the whale that maimed him.")).toBe("ok");
   });
 });

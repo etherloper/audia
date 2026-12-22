@@ -44,7 +44,7 @@ function createUpdaterState() {
         available = { version: update.version, notes: update.body ?? "" };
         status = "available";
         if (options.silent) {
-          uiState.showToast(`Audia ${update.version} is available.`, {
+          uiState.showToast(`Audia ${update.version} is available`, {
             durationMs: 15000,
             action: { label: "Update", run: () => installUpdate() },
           });
@@ -57,7 +57,7 @@ function createUpdaterState() {
       status = "error";
       error = e instanceof Error ? e.message : String(e);
       logError("Update check failed", e);
-      if (!options.silent) uiState.showToast(`Couldn't check for updates: ${error}`, { kind: "error" });
+      if (!options.silent) uiState.showToast("Couldn't check for updates", { detail: error, kind: "error" });
     }
   }
 
@@ -80,7 +80,7 @@ function createUpdaterState() {
       status = "error";
       error = e instanceof Error ? e.message : String(e);
       logError("Update install failed", e);
-      uiState.showToast(`The update couldn't be installed: ${error}`, { kind: "error" });
+      uiState.showToast("Couldn't install the update", { detail: error, kind: "error" });
     }
   }
 

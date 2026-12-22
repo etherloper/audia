@@ -55,12 +55,13 @@
 
   async function handleDrop(paths: string[]) {
     if (copying) {
-      uiState.showToast("Already copying books into your library. Try again once it's finished.");
+      uiState.showToast("Already copying books", { detail: "Try again once they've finished." });
       return;
     }
     const library = libraryState.audiobookFolder;
     if (!library) {
-      uiState.showToast("Choose a library folder first, then drop books onto the window.", {
+      uiState.showToast("Choose a library folder first", {
+        detail: "Then drop books onto the window.",
         action: { label: "Open Settings", run: () => uiState.navigateToSettings() },
       });
       return;
@@ -70,7 +71,7 @@
     try {
       plan = await invoke<ImportPlan>("plan_library_import", { paths, library });
     } catch (e) {
-      uiState.showToast(`Couldn't read the dropped items: ${e}`, { kind: "error" });
+      uiState.showToast("Couldn't read the dropped items", { detail: String(e), kind: "error" });
       return;
     }
 
@@ -78,10 +79,10 @@
       if (plan.has_items_in_library) {
         // Already in the library folder — nothing to copy, just pick up any changes
         await libraryState.importBooks(library);
-        uiState.showToast("Those are already in your library, so it's been rescanned instead.");
+        uiState.showToast("Already in your library", { detail: "It's been rescanned instead." });
       } else {
         const reasons = [...new Set(plan.skipped.map((s) => s.reason))].join(", ");
-        uiState.showToast(`Nothing to import${reasons ? ` (${reasons})` : ""}.`);
+        uiState.showToast("Nothing to import", { detail: reasons || undefined });
       }
       return;
     }
@@ -102,13 +103,13 @@
     try {
       const result = await invoke<{ copied: number; cancelled: boolean }>("copy_into_library", { paths, library });
       if (result.cancelled) {
-        uiState.showToast("Import cancelled. Nothing was added.");
+        uiState.showToast("Import cancelled", { detail: "Nothing was added." });
       } else {
         await libraryState.importBooks(library);
-        uiState.showToast(count === 1 ? "Added 1 item to your library." : `Added ${count} items to your library.`, { kind: "success" });
+        uiState.showToast(count === 1 ? "Added 1 item to your library" : `Added ${count} items to your library`, { kind: "success" });
       }
     } catch (e) {
-      uiState.showToast(`Copy failed: ${e}. Nothing was added.`, { durationMs: 10000, kind: "error" });
+      uiState.showToast("Copy failed, so nothing was added", { detail: String(e), durationMs: 10000, kind: "error" });
     } finally {
       libraryState.copyInProgress = false;
       copying = false;

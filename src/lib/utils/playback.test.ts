@@ -3,6 +3,7 @@ import {
   bookDuration,
   bookPosition,
   chapterBoundaries,
+  isPartFinished,
   locateInBook,
   planChapterLoad,
   planSkip,
@@ -10,8 +11,7 @@ import {
   resumePoint,
   shouldAutoAdvance,
   shouldRewindOnResume,
-  type ChapterSpan,
-} from "./playback";
+  type ChapterSpan, snapSpeed } from "./playback";
 
 // An .m4b: three chapters in one file
 const m4b: ChapterSpan[] = [
@@ -168,5 +168,26 @@ describe("locateInBook / chapterBoundaries", () => {
   it("lists where each later chapter starts", () => {
     expect(chapterBoundaries(m4b)).toEqual([600, 1500]);
     expect(chapterBoundaries([{ duration_secs: 10 }])).toEqual([]);
+  });
+});
+
+describe("isPartFinished", () => {
+  it("is true only for a book with a saved place that isn't finished", () => {
+    expect(isPartFinished({ book_position_secs: 120, finished_at: null })).toBe(true);
+    expect(isPartFinished({ book_position_secs: 120, finished_at: "2026-01-01 10:00:00" })).toBe(false);
+    expect(isPartFinished({ book_position_secs: 0, finished_at: null })).toBe(false);
+    expect(isPartFinished(undefined)).toBe(false);
+  });
+});
+
+describe("snapSpeed", () => {
+  it("steps in clean twentieths", () => {
+    expect(snapSpeed(1.1 + 0.05)).toBe(1.15);
+    expect(snapSpeed(1.32)).toBe(1.3);
+  });
+
+  it("stays within the limits", () => {
+    expect(snapSpeed(0.1)).toBe(0.5);
+    expect(snapSpeed(9)).toBe(3);
   });
 });

@@ -47,7 +47,7 @@
 </script>
 
 <div class="group/progress flex items-center gap-3">
-  <span class="w-12 text-right text-[11px] tabular-nums text-warm-400 dark:text-neutral-500">
+  <span class="w-14 text-right text-[12px] tabular-nums text-warm-600 dark:text-neutral-400">
     {formatDuration(position)}
   </span>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -58,7 +58,7 @@
     onpointerleave={() => (hoverFraction = null)}
   >
     <!-- Track background -->
-    <div class="absolute left-0 right-0 h-1 rounded-full bg-warm-200/80 dark:bg-white/[0.09]"></div>
+    <div class="absolute left-0 right-0 h-1 rounded-full bg-warm-300/80 dark:bg-white/[0.14]"></div>
     <!-- Fill -->
     <div
       class="absolute left-0 h-1 rounded-full bg-warm-800 transition-colors duration-200 group-hover/progress:bg-accent-500 dark:bg-white dark:group-hover/progress:bg-accent-500"
@@ -99,7 +99,7 @@
   </div>
   <button
     onclick={toggleScope}
-    class="w-12 text-left text-[11px] tabular-nums text-warm-400 transition-colors hover:text-warm-700 dark:text-neutral-500 dark:hover:text-neutral-300"
+    class="w-14 text-left text-[12px] tabular-nums text-warm-600 transition-colors hover:text-warm-900 dark:text-neutral-400 dark:hover:text-white"
     title={wholeBook ? "Time left in book — click to show the chapter" : "Time left in chapter — click to show the whole book"}
   >
     -{formatDuration(remaining)}

@@ -3,8 +3,9 @@
   import { libraryState } from "../../state/library.svelte";
   import { miniPlayerState } from "../../state/miniPlayer.svelte";
   import { settingsState } from "../../state/settings.svelte";
+  import TransportIcon from "./TransportIcon.svelte";
   import { sleepTimerState } from "../../state/sleepTimer.svelte";
-  import { coverSrc } from "../../utils/covers";
+  import CoverImage from "../shared/CoverImage.svelte";
   import { formatDuration } from "../../utils/format";
   import { tick } from "svelte";
   import { modKey, shiftKey } from "../../utils/platform";
@@ -62,9 +63,9 @@
     chaptersOpen = true;
     await miniPlayerState.setExtraHeight(chapterPanelHeight);
     await tick();
-    chapterListEl
-      ?.querySelector<HTMLElement>(`[data-index="${playerState.currentChapterIndex}"]`)
-      ?.scrollIntoView({ block: "center" });
+    // Scrolls just the list; scrollIntoView would also shift the panel around it
+    const row = chapterListEl?.querySelector<HTMLElement>(`[data-index="${playerState.currentChapterIndex}"]`);
+    if (chapterListEl && row) chapterListEl.scrollTop = row.offsetTop - (chapterListEl.clientHeight - row.offsetHeight) / 2;
   }
 
   async function closeChapters() {
@@ -157,7 +158,7 @@
           <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M6 18L18 6" /></svg>
         </button>
       </div>
-      <div data-scroll bind:this={chapterListEl} role="menu" aria-label="Chapters" class="mini-scroll min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
+      <div data-scroll bind:this={chapterListEl} role="menu" aria-label="Chapters" class="mini-scroll relative min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
         {#each playerState.currentChapters as chapter, i (chapter.id)}
           {@const current = i === playerState.currentChapterIndex}
           {@const done = i < finishedBefore && !current}
@@ -201,7 +202,7 @@
       title="Drag to move · double-click to expand"
     >
       {#if book?.cover_art}
-        <img src={coverSrc(book.cover_art)} alt="" class="h-full w-full object-cover" draggable="false" />
+        <CoverImage cover={book.cover_art} draggable="false" />
       {:else}
         <div class="flex h-full w-full items-center justify-center bg-warm-200/60 dark:bg-white/[0.06]">
           <svg class="h-6 w-6 text-warm-400 dark:text-neutral-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
@@ -232,36 +233,27 @@
       <div class="mt-1.5 flex items-center gap-0.5">
         <button
           onclick={() => playerState.skipBackward(settingsState.skipBackSecs)}
-          class="flex h-7 w-7 items-center justify-center rounded-full text-warm-600 transition-all hover:text-warm-900 active:scale-90 dark:text-neutral-300 dark:hover:text-white"
+          class="btn-icon h-7 w-7"
           title="Back {settingsState.skipBackSecs}s"
           aria-label="Back {settingsState.skipBackSecs} seconds"
         >
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-            <path d="M3 3v5h5" />
-          </svg>
+          <TransportIcon name="back" class="h-[18px] w-[18px]" />
         </button>
         <button
           onclick={() => playerState.togglePlayPause()}
-          class="btn-primary mx-0.5 flex h-8 w-8 items-center justify-center rounded-full hover:scale-105 active:scale-95"
+          class="btn-accent mx-1 flex h-8 w-8 items-center justify-center rounded-full hover:scale-105 active:scale-95"
           title={playerState.isPlaying ? "Pause" : "Play"}
+          aria-label={playerState.isPlaying ? "Pause" : "Play"}
         >
-          {#if playerState.isPlaying}
-            <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" /></svg>
-          {:else}
-            <svg class="ml-0.5 h-[18px] w-[18px]" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-          {/if}
+          <TransportIcon name={playerState.isPlaying ? "pause" : "play"} class="h-4 w-4" />
         </button>
         <button
           onclick={() => playerState.skipForward(settingsState.skipForwardSecs)}
-          class="flex h-7 w-7 items-center justify-center rounded-full text-warm-600 transition-all hover:text-warm-900 active:scale-90 dark:text-neutral-300 dark:hover:text-white"
+          class="btn-icon h-7 w-7"
           title="Forward {settingsState.skipForwardSecs}s"
           aria-label="Forward {settingsState.skipForwardSecs} seconds"
         >
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-            <path d="M21 3v5h-5" />
-          </svg>
+          <TransportIcon name="forward" class="h-[18px] w-[18px]" />
         </button>
 
         <div class="min-w-0 flex-1"></div>
@@ -287,7 +279,7 @@
           </div>
           <button
             onclick={() => playerState.toggleMute()}
-            class="flex h-7 w-7 items-center justify-center rounded-md text-warm-400 transition-colors hover:text-warm-800 dark:text-neutral-500 dark:hover:text-white"
+            class="btn-icon h-7 w-7"
             title={playerState.volume > 0 ? "Mute" : "Unmute"}
             aria-label={playerState.volume > 0 ? "Mute" : "Unmute"}
           >
@@ -308,10 +300,7 @@
           <button
             onclick={() => (chaptersOpen ? closeChapters() : openChapters())}
             aria-expanded={chaptersOpen}
-            class="flex h-7 w-7 items-center justify-center rounded-md transition-colors
-              {chaptersOpen
-                ? 'bg-warm-200/60 text-warm-800 dark:bg-white/[0.08] dark:text-white'
-                : 'text-warm-400 hover:text-warm-800 dark:text-neutral-500 dark:hover:text-white'}"
+            class="btn-icon h-7 w-7"
             title="Chapters"
             aria-label="Chapters"
           >
@@ -326,10 +315,7 @@
         <button
           onclick={() => miniPlayerState.setAlwaysOnTop(!settingsState.miniAlwaysOnTop)}
           aria-pressed={settingsState.miniAlwaysOnTop}
-          class="flex h-7 w-7 items-center justify-center rounded-md transition-colors
-            {settingsState.miniAlwaysOnTop
-              ? 'text-accent-600 dark:text-accent-400'
-              : 'text-warm-400 hover:text-warm-800 dark:text-neutral-500 dark:hover:text-white'}"
+          class="btn-icon h-7 w-7 {settingsState.miniAlwaysOnTop ? '!text-accent-600 dark:!text-accent-400' : ''}"
           title={settingsState.miniAlwaysOnTop ? "Always on top: on" : "Always on top: off"}
         >
           <!-- Pin -->
@@ -340,7 +326,7 @@
         </button>
         <button
           onclick={expand}
-          class="flex h-7 w-7 items-center justify-center rounded-md text-warm-400 transition-colors hover:text-warm-800 dark:text-neutral-500 dark:hover:text-white"
+          class="btn-icon h-7 w-7"
           title="Expand ({modKey}+{shiftKey}+M)"
           aria-label="Expand to full window"
         >

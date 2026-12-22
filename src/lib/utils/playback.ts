@@ -146,3 +146,20 @@ export function chapterBoundaries(chapters: { duration_secs: number }[]): number
   }
   return starts;
 }
+
+/** Started but not finished, so playing it carries on from a saved place. */
+export function isPartFinished(
+  saved: { book_position_secs: number; finished_at: string | null } | null | undefined,
+): boolean {
+  return !!saved && !saved.finished_at && saved.book_position_secs > 0;
+}
+
+export const SPEED_MIN = 0.5;
+export const SPEED_MAX = 3;
+export const SPEED_STEP = 0.05;
+
+/** The nearest speed on offer, free of rounding noise (1.1500000000000001). */
+export function snapSpeed(speed: number): number {
+  const clamped = Math.min(SPEED_MAX, Math.max(SPEED_MIN, speed));
+  return Number((Math.round(clamped / SPEED_STEP) * SPEED_STEP).toFixed(2));
+}

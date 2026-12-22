@@ -2,6 +2,7 @@ import type { Book } from "../types";
 import { libraryState } from "../state/library.svelte";
 import { playerState } from "../state/player.svelte";
 import { uiState } from "../state/ui.svelte";
+import { isPartFinished } from "./playback";
 
 export interface MenuItem {
   label: string;
@@ -16,7 +17,8 @@ export interface MenuItem {
  */
 export function bookMenuItems(book: Book, options: { onEdit: () => void; onBookPage?: boolean }): MenuItem[] {
   const progress = libraryState.progressMap.get(book.id);
-  const items: MenuItem[] = [{ label: "Play", icon: "play", action: () => playerState.openBook(book.id) }];
+  const canResume = playerState.currentBookId === book.id || isPartFinished(progress);
+  const items: MenuItem[] = [{ label: canResume ? "Resume" : "Play", icon: "play", action: () => playerState.openBook(book.id) }];
   if (!options.onBookPage) {
     items.push({ label: "View Details", icon: "details", action: () => uiState.navigateToBook(book.id) });
   }
