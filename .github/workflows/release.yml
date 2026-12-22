@@ -1,9 +1,10 @@
 # Builds Audia for Windows, macOS (Apple Silicon and Intel) and Linux, with the
-# signed update files, and puts them all in one draft GitHub release.
+# signed update files, and publishes them all as one GitHub release.
 #
 # - Pushing a version tag such as v0.2.0 makes a release. The tag must match
-#   "version" in src-tauri/tauri.conf.json. Review the draft, then publish it:
-#   the app only sees published releases as updates.
+#   "version" in src-tauri/tauri.conf.json. The release stays a draft
+#   while it builds and is published once every platform's files are in it; if
+#   anything fails it's left as a draft, which the app never offers as an update.
 # - Running the workflow by hand (Actions → Release → Run workflow) is a dry run:
 #   it builds every platform without creating a release.
 #
@@ -139,3 +140,17 @@ jobs:
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
           retryAttempts: 2
+
+  # Runs only if every build succeeded
+  publish:
+    needs: [create-release, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the release is complete, then publish it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        run: node .github/scripts/publish-release.mjs "$RELEASE_ID"

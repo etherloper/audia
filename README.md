@@ -128,7 +128,7 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a ve
 
 1. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, and commit.
 2. Tag and push: `git tag v0.2.0` then `git push origin v0.2.0`. The tag must match the version.
-3. The workflow runs the checks, builds the installer and the signed update files, and creates a **draft** release. Review it on GitHub and publish it; installed copies only see published releases.
+3. The workflow runs the checks, builds the installers and the signed update files, and publishes the release once every platform's files are there. Installed copies are then offered the update. If anything fails, the release is left as a draft, which they never see.
 
 Updates are signed. The workflow needs two repository secrets, `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, from a key made with `bun tauri signer generate`. The matching public key is in `tauri.conf.json`. Keep the private key out of the repository and backed up: without it, existing installs can't be sent updates.
 
