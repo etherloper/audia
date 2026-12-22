@@ -59,9 +59,9 @@ Audia is developed and tested mainly on Windows; the macOS and Linux builds are 
 
 ![A book's page in dark mode](docs/screenshots/book-dark.png)
 
-**Home**, in the light theme
+**Home**, opening on the book you're listening to, in the light theme
 
-![Home in light mode, with Continue Listening and Recently Added](docs/screenshots/home-light.png)
+![Home in light mode, with the current book above Continue Listening](docs/screenshots/home-light.png)
 
 **The library as a list**, sortable by any column
 
